@@ -11,5 +11,7 @@ export default defineConfig({
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    // O APK precisa de uma página estática: o modo SPA só é activado no workflow do Android.
+    spa: { enabled: process.env.APK === "1" },
   },
 });
