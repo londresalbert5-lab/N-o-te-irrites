@@ -7,12 +7,12 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
-  ...(process.env.APK === "1" ? { nitro: false } : {}),
+  ...(process.env["APK"] === "1" ? { nitro: false } : {}),
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
     // O APK precisa de uma página estática: o modo SPA só é activado no workflow do Android.
-    spa: { enabled: process.env.APK === "1" },
+    spa: { enabled: process.env["APK"] === "1" },
   },
 });
