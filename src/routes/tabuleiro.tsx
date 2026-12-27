@@ -38,15 +38,13 @@ type Jogador = {
   nome: string;
   cor: string;
   avatar: string;
-  ataques: number;
-  mortes: number;
 };
 
 const jogadores: Record<CorId, Jogador> = {
-  verde: { nome: "Inácio", cor: "bg-p3", avatar: "🧑🏽", ataques: 2, mortes: 1 },
-  vermelho: { nome: "Dário", cor: "bg-p1", avatar: "🧑🏾", ataques: 1, mortes: 2 },
-  amarelo: { nome: "Joana", cor: "bg-p4", avatar: "👩🏽", ataques: 3, mortes: 0 },
-  azul: { nome: "Tiago", cor: "bg-p2", avatar: "👦🏾", ataques: 0, mortes: 1 },
+  verde: { nome: "Verde", cor: "bg-p3", avatar: "🟢" },
+  vermelho: { nome: "Vermelho", cor: "bg-p1", avatar: "🔴" },
+  amarelo: { nome: "Amarelo", cor: "bg-p4", avatar: "🟡" },
+  azul: { nome: "Azul", cor: "bg-p2", avatar: "🔵" },
 };
 
 const reacoes = ["😂", "😮", "😡", "🔥", "👏", "🥶"];
@@ -344,16 +342,14 @@ function Placar({
   id,
   alinhar,
   foto,
-  silenciado,
-  onSilenciar,
   vez,
+  estatistica,
 }: {
+  estatistica: Estatistica;
   vez: boolean;
   id: CorId;
   alinhar: "left" | "right";
   foto?: string | null;
-  silenciado?: boolean;
-  onSilenciar?: () => void;
 }) {
   const j = jogadores[id]!;
   return (
@@ -374,29 +370,18 @@ function Placar({
       <div className={`flex flex-col ${alinhar === "right" ? "items-end" : "items-start"}`}>
         <p className="flex max-w-[124px] items-center gap-1 text-sm font-bold leading-tight">
           <span className="truncate">{j.nome}</span>
-          {onSilenciar && (
-            <button
-              onClick={onSilenciar}
-              aria-label={`${silenciado ? "Reativar" : "Silenciar"} áudio de ${j.nome}`}
-              aria-pressed={silenciado}
-              title={silenciado ? "Reativar áudio (só para ti)" : "Silenciar áudio (só para ti)"}
-              className={`btn-pop shrink-0 rounded-full px-1 py-0 text-[10px] leading-none ${
-                silenciado ? "bg-destructive/20 text-destructive" : "bg-card/80 text-muted-foreground"
-              }`}
-            >
-              {silenciado ? "🔇" : "🔊"}
-            </button>
-          )}
         </p>
         <p className="mt-0 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-card/80 px-1 py-0 text-[8px] font-semibold leading-none text-muted-foreground">
-          <span>⚔️</span> <span>{j.ataques}</span> <span className="opacity-40">|</span> <span>💀</span> <span>{j.mortes}</span>
+          <span>⚔️</span> <span>{estatistica.ataques}</span> <span className="opacity-40">|</span> <span>💀</span> <span>{estatistica.mortes}</span>
         </p>
       </div>
     </div>
   );
 }
 
-type Msg = { id: number; autor: string; texto: string; ts: number };
+type Msg = { id: number; autor: string; texto: string };
+
+type Estatistica = { ataques: number; mortes: number };
 
 let nextMsgId = 1;
 
@@ -409,20 +394,13 @@ function Tabuleiro() {
     { id: "amarelo", name: jogadores.amarelo.nome, color: "amarelo" },
   ]));
   const [jogadasPossiveis, setJogadasPossiveis] = useState<number[]>([]);
-  // Feed de mensagens estilo "live": histórico completo em memória,
-  // apenas as últimas ficam visíveis sobre a área inferior.
-  const [mensagens, setMensagens] = useState<Msg[]>([
-    { id: 0, autor: "Inácio", texto: "jogou 4", ts: Date.now() },
-  ]);
-  const [agora, setAgora] = useState(() => Date.now());
-  const [historicoAberto, setHistoricoAberto] = useState(false);
+  const [mensagens, setMensagens] = useState<Msg[]>([]);
+  // Capturas feitas e sofridas nesta partida.
+  const [estatisticas, setEstatisticas] = useState<Record<string, Estatistica>>({});
   const [painel, setPainel] = useState(false);
   // Avatar do jogador local: apenas leitura, definido nas Definições.
   const [fotoLocal, setFotoLocal] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
-  // Silenciamento LOCAL: só afeta o áudio que este utilizador ouve.
-  // Não desliga o microfone de ninguém nem altera o estado dos outros participantes.
-  const [silenciados, setSilenciados] = useState<Record<string, boolean>>({});
   const [confirmarSaida, setConfirmarSaida] = useState(false);
   // Cor do jogador local. Só afeta a perspetiva visual, nunca o estado da partida.
   const { cor } = Route.useSearch();
@@ -438,33 +416,13 @@ function Tabuleiro() {
 
 
 
-  const alternarSilencio = (id: CorId) => {
-    const j = jogadores[id]!;
-    setSilenciados((s) => {
-      const novo = !s[id];
-      adicionarMsg("Sistema", novo ? `🔇 Silenciaste ${j.nome} (só para ti)` : `🔊 Reativaste o áudio de ${j.nome}`);
-      return { ...s, [id]: novo };
-    });
-  };
-
   useEffect(() => {
     setFotoLocal(lerFotoPerfil());
   }, []);
 
-  // Relógio local para desvanecer mensagens antigas da área visível.
-  useEffect(() => {
-    const t = setInterval(() => setAgora(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
   function adicionarMsg(autor: string, textoMsg: string) {
-    const m: Msg = { id: nextMsgId++, autor, texto: textoMsg, ts: Date.now() };
-    setMensagens((lista) => [...lista, m]);
-    setAgora(Date.now());
+    setMensagens((lista) => [...lista, { id: nextMsgId++, autor, texto: textoMsg }].slice(-30));
   }
-
-  // Mensagens visíveis: recentes (últimos ~8s), no máximo 4 em simultâneo.
-  const visiveis = mensagens.filter((m) => agora - m.ts < 8000).slice(-4);
 
   const [lancamento, setLancamento] = useState(0);
   const [aRolar, setARolar] = useState(false);
@@ -486,7 +444,10 @@ function Tabuleiro() {
         setARolar(false);
         setPartida(resultado.state);
         setJogadasPossiveis(resultado.legalTokenIndexes);
-        adicionarMsg(getTurnPlayer(partida).name, `jogou ${v}. ${resultado.state.message}`);
+        adicionarMsg(
+          getTurnPlayer(partida).name,
+          resultado.legalTokenIndexes.length ? `jogou ${v}` : `jogou ${v}. ${resultado.state.message}`,
+        );
       }, DURACAO_DADO);
     } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Não foi possível lançar."); }
   };
@@ -495,7 +456,22 @@ function Tabuleiro() {
       const resultado = moveToken(partida, index);
       setPartida(resultado.state);
       setJogadasPossiveis([]);
-      adicionarMsg(getTurnPlayer(partida).name, resultado.state.message);
+      const autor = getTurnPlayer(partida).color;
+      if (resultado.captured.length) {
+        setEstatisticas((anteriores) => {
+          const novas = { ...anteriores };
+          const somar = (id: string, ataques: number, mortes: number) => {
+            const e = novas[id] ?? { ataques: 0, mortes: 0 };
+            novas[id] = { ataques: e.ataques + ataques, mortes: e.mortes + mortes };
+          };
+          somar(autor, resultado.captured.length, 0);
+          resultado.captured.forEach((id) => somar(id, 0, 1));
+          return novas;
+        });
+      }
+      if (resultado.captured.length || resultado.state.status === "finished") {
+        adicionarMsg("Jogo", resultado.state.message);
+      }
     } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Jogada inválida."); }
   };
 
@@ -506,9 +482,9 @@ function Tabuleiro() {
       naBase: progresso[j]!.map((valor) => valor < 0),
       jogaveis: vez === id ? jogadasPossiveis : [],
       onEscolher: escolherPeca,
-      // Caminho já feito pelas quatro peças (57 casas cada).
+      // Caminho já feito pelas quatro peças (56 casas cada).
       percentagem: Math.round(
-        (progresso[j]!.reduce((soma, valor) => soma + Math.max(0, valor), 0) / (4 * 57)) * 100,
+        (progresso[j]!.reduce((soma, valor) => soma + Math.max(0, valor), 0) / (4 * 56)) * 100,
       ),
     };
   };
@@ -526,23 +502,20 @@ function Tabuleiro() {
   const enviar = () => {
     const t = texto.trim();
     if (!t) return;
-    adicionarMsg("Inácio", t);
+    adicionarMsg(jogadores[corLocal].nome, t);
     setTexto("");
   };
 
-  // Placar de um canto visual: o jogador local mostra a sua foto e não tem botão de silenciar.
-  const renderPlacar = (id: CorId, alinhar: "left" | "right") =>
-    id === corLocal ? (
-      <Placar id={id} alinhar={alinhar} foto={fotoLocal} vez={vez === id} />
-    ) : (
-      <Placar
-        vez={vez === id}
-        id={id}
-        alinhar={alinhar}
-        silenciado={!!silenciados[id]}
-        onSilenciar={() => alternarSilencio(id)}
-      />
-    );
+  // Placar de um canto visual: o jogador local mostra a sua foto.
+  const renderPlacar = (id: CorId, alinhar: "left" | "right") => (
+    <Placar
+      id={id}
+      alinhar={alinhar}
+      foto={id === corLocal ? fotoLocal : null}
+      vez={vez === id}
+      estatistica={estatisticas[id] ?? { ataques: 0, mortes: 0 }}
+    />
+  );
 
   return (
     <Shell back="/sala-espera" fixo>
@@ -592,26 +565,20 @@ function Tabuleiro() {
 
 
 
-      {/* Feed discreto estilo "live": tocar abre o histórico completo */}
-      <button
-        onClick={() => setHistoricoAberto(true)}
-        aria-label="Ver histórico de mensagens"
-        className="mt-2 flex min-h-0 w-full flex-1 flex-col items-start justify-end gap-0.5 overflow-hidden rounded-xl px-2 py-1 text-left"
+      {/* Chat ao estilo "live": as mensagens sobem e desvanecem no topo. */}
+      <div
+        aria-live="polite"
+        className="mt-2 flex min-h-0 w-full flex-1 flex-col items-start justify-end gap-0.5 overflow-hidden px-2 py-1 [mask-image:linear-gradient(to_bottom,transparent,black_60%)]"
       >
-        {visiveis.map((m, i) => {
-          const idade = agora - m.ts;
-          const opacidade = idade > 6000 ? 0.35 : i === visiveis.length - 1 ? 1 : 0.7;
-          return (
-            <p
-              key={m.id}
-              style={{ opacity: opacidade }}
-              className="screen-in max-w-full truncate rounded-full bg-card/50 px-2.5 py-0.5 text-[11px] text-foreground/90 backdrop-blur-sm"
-            >
-              <span className="font-bold">{m.autor}:</span> {m.texto}
-            </p>
-          );
-        })}
-      </button>
+        {mensagens.map((m) => (
+          <p
+            key={m.id}
+            className="screen-in max-w-full shrink-0 truncate rounded-full bg-card/50 px-2.5 py-0.5 text-[11px] text-foreground/90"
+          >
+            <span className="font-bold">{m.autor}:</span> {m.texto}
+          </p>
+        ))}
+      </div>
 
       {partida.status === "finished" && (
         <p className="surface mt-2 p-2 text-center font-bold">
@@ -625,7 +592,7 @@ function Tabuleiro() {
             <button
               key={r}
               onClick={() => {
-                adicionarMsg("Inácio", `reagiu! ${r}`);
+                adicionarMsg(jogadores[corLocal].nome, `reagiu! ${r}`);
                 setPainel(false);
               }}
               className="btn-pop btn-ghost py-2 text-xl"
@@ -643,12 +610,6 @@ function Tabuleiro() {
           className="btn-pop btn-ghost flex h-9 w-9 shrink-0 items-center justify-center text-lg"
         >
           🚪
-        </button>
-        <button
-          aria-label="Microfone"
-          className="btn-pop btn-ghost flex h-9 w-9 shrink-0 items-center justify-center text-lg"
-        >
-          🎙️
         </button>
         <div className="relative min-w-0 flex-1">
           <input
@@ -681,39 +642,6 @@ function Tabuleiro() {
           ⚙️
         </Link>
       </div>
-
-      {historicoAberto && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4"
-          onClick={() => setHistoricoAberto(false)}
-        >
-          <div
-            className="surface flex max-h-[60vh] w-full max-w-sm flex-col rounded-2xl p-4 shadow-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-sm font-bold">Histórico de mensagens</h2>
-              <button
-                onClick={() => setHistoricoAberto(false)}
-                aria-label="Fechar histórico"
-                className="btn-pop btn-ghost flex h-7 w-7 items-center justify-center rounded-full text-xs"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 space-y-1 overflow-y-auto">
-              {mensagens.length === 0 && (
-                <p className="text-xs text-muted-foreground">Ainda não há mensagens.</p>
-              )}
-              {mensagens.map((m) => (
-                <p key={m.id} className="rounded-lg bg-card/60 px-2.5 py-1 text-xs">
-                  <span className="font-bold">{m.autor}:</span> {m.texto}
-                </p>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {confirmarSaida && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

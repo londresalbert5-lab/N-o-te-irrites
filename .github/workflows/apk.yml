@@ -36,6 +36,7 @@ jobs:
           bun add -d @capacitor/cli@7
           bunx cap add android
           bunx cap sync android
+          cp nativo/MainActivity.java android/app/src/main/java/ao/naoteirrites/app/MainActivity.java
       - name: Compilar APK
         run: cd android && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

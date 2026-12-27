@@ -1,7 +1,7 @@
 /** Motor determinístico do Não te Irrites. Sem dependências de UI ou rede. */
 export const COLORS = ['verde', 'vermelho', 'azul', 'amarelo'] as const;
 export type Color = typeof COLORS[number];
-export type Token = { progress: number }; // -1 base; 0..50 percurso; 51..56 corredor final; 57 chegada
+export type Token = { progress: number }; // -1 base; 0..50 percurso; 51..55 corredor final; 56 chegada
 export type Player = { id: string; name: string; color: Color; tokens: Token[] };
 export type GameState = {
   players: Player[]; currentPlayer: number; dice: number | null; consecutiveSixes: number;
@@ -25,7 +25,7 @@ export function trackPosition(color:Color, progress:number):number|null {
 export function legalMoves(state:GameState, roll=state.dice):number[] {
   if (state.status !== 'playing' || roll === null || roll < 1 || roll > 6) return [];
   const p=state.players[state.currentPlayer]!;
-  return p.tokens.map((t,i)=>({t,i})).filter(({t})=> t.progress===-1 ? roll===6 : t.progress<=56 && t.progress+roll<=57).map(x=>x.i);
+  return p.tokens.map((t,i)=>({t,i})).filter(({t})=> t.progress===-1 ? roll===6 : t.progress<=55 && t.progress+roll<=56).map(x=>x.i);
 }
 export function rollDice(state:GameState, value:number):MoveResult {
   if (state.status!=='playing' || state.dice!==null) throw new Error('Não é possível lançar o dado neste momento.');
@@ -48,7 +48,7 @@ export function moveToken(state:GameState, tokenIndex:number):MoveResult {
   if(landed!==null && !SAFE_TRACK_POSITIONS.has(landed)){
     for(const opponent of s.players){ if(opponent.id===p.id) continue; for(const enemy of opponent.tokens){ if(trackPosition(opponent.color,enemy.progress)===landed){ enemy.progress=-1; captured.push(opponent.id); } } }
   }
-  const won=p.tokens.every(t=>t.progress===57);
+  const won=p.tokens.every(t=>t.progress===56);
   s.dice=null;
   if(won){s.status='finished';s.winnerId=p.id;s.message=`${p.name} venceu a partida!`;}
   else if(roll===6 || captured.length){s.message=captured.length?`${p.name} capturou uma peça! Joga novamente.`:'Saiu 6: joga novamente.';}

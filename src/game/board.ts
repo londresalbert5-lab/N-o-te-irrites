@@ -15,15 +15,15 @@ export const TRACK_CELLS: readonly Cell[] = [
   [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0], [7, 0], [6, 0],
 ];
 
-/** Corredor final: progresso 51..56. A última casa já fica à entrada do centro. */
+/** Corredor final: progresso 51..55, as cinco casas coloridas. */
 const HOME_CELLS: Record<Color, readonly Cell[]> = {
-  verde: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6]],
-  vermelho: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7]],
-  azul: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8]],
-  amarelo: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]],
+  verde: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+  vermelho: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+  azul: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
+  amarelo: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
 };
 
-/** Na meta (57) cada cor fica no seu triângulo do centro. */
+/** Na meta (56) cada cor fica no seu triângulo do centro. */
 const FINISH_CELLS: Record<Color, Cell> = {
   verde: [7, 6.5],
   vermelho: [6.5, 7],
@@ -34,7 +34,7 @@ const FINISH_CELLS: Record<Color, Cell> = {
 /** Casa onde desenhar uma peça fora da base; `null` se estiver na base. */
 export function tokenCell(color: Color, progress: number): Cell | null {
   if (progress < 0) return null;
-  if (progress >= 57) return FINISH_CELLS[color];
+  if (progress >= 56) return FINISH_CELLS[color];
   if (progress > 50) return HOME_CELLS[color][progress - 51]!;
   return TRACK_CELLS[trackPosition(color, progress)!]!;
 }
