@@ -167,3 +167,20 @@
 @utility wiggle {
   animation: wiggle 2.4s ease-in-out infinite;
 }
+
+/* Salto da peça em cada casa e do dado ao ser lançado. */
+@keyframes peca-salto {
+  0% { transform: translateY(0) scale(1.15, 0.85); }
+  50% { transform: translateY(-55%) scale(0.95, 1.1); }
+  100% { transform: translateY(0) scale(1); }
+}
+.peca-salto {
+  animation: peca-salto 0.22s ease-out;
+}
+@keyframes dado-salto {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-28px) scale(1.2); }
+}
+.dado-salto {
+  animation: dado-salto 0.8s ease-in-out;
+}

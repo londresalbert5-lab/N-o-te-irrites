@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Dado, DURACAO_DADO } from "@/components/Dado";
 import { Shell } from "@/components/Shell";
 import { lerFotoPerfil } from "@/lib/perfil";
 import { createGame, rollDice, moveToken, getTurnPlayer, type GameState } from "@/game/engine";
@@ -149,7 +150,9 @@ function Base({
   naBase,
   jogaveis,
   onEscolher,
+  percentagem,
 }: {
+  percentagem: number;
   id: CorId;
   area: string;
   rotacao?: number;
@@ -186,7 +189,7 @@ function Base({
         style={{ transform: `rotate(${-rotacao}deg)` }}
         className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-[10px] font-bold text-background/90 drop-shadow-md"
       >
-        0%
+        {percentagem}%
       </span>
 
     </div>
@@ -214,7 +217,7 @@ function useProgressoAnimado(partida: GameState): number[][] {
           }),
         ),
       );
-    }, 160);
+    }, 220);
     return () => clearTimeout(timer);
   }, [partida, mostrado]);
   return mostrado;
@@ -264,13 +267,18 @@ function PecasEmJogo({
               scale: juntas.length > 1 ? "0.8" : "1.25",
               zIndex: jogavel ? 20 : 10,
             }}
-            className={`absolute flex items-center justify-center rounded-full transition-all duration-150 ${
+            className={`absolute flex items-center justify-center rounded-full transition-[left,top] duration-200 ease-linear ${
               jogavel
-                ? "pointer-events-auto animate-pulse bg-background/70 ring-2 ring-foreground"
+                ? "pointer-events-auto bg-background/70 ring-2 ring-foreground"
                 : ""
             }`}
           >
-            <PecaXadrez corClasse={corTexto[p.color]} />
+            <span
+              key={progresso[partida.players.indexOf(p)]![i]}
+              className="peca-salto flex h-full w-full items-center justify-center"
+            >
+              <PecaXadrez corClasse={corTexto[p.color]} />
+            </span>
           </button>
         );
       })}
@@ -338,7 +346,9 @@ function Placar({
   foto,
   silenciado,
   onSilenciar,
+  vez,
 }: {
+  vez: boolean;
   id: CorId;
   alinhar: "left" | "right";
   foto?: string | null;
@@ -351,7 +361,9 @@ function Placar({
       className={`flex items-center gap-2 ${alinhar === "right" ? "flex-row-reverse text-right" : ""}`}
     >
       <div
-        className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full ${j.cor} text-xl shadow-pop ring-2 ring-background/40`}
+        className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full ${j.cor} text-xl shadow-pop ${
+          vez ? "scale-110 ring-4 ring-foreground" : "ring-2 ring-background/40"
+        }`}
       >
         {foto ? (
           <img src={foto} alt={`Avatar de ${j.nome}`} className="h-full w-full object-cover" />
@@ -454,14 +466,28 @@ function Tabuleiro() {
   // Mensagens visíveis: recentes (últimos ~8s), no máximo 4 em simultâneo.
   const visiveis = mensagens.filter((m) => agora - m.ts < 8000).slice(-4);
 
+  const [lancamento, setLancamento] = useState(0);
+  const [aRolar, setARolar] = useState(false);
+  const temporizador = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(temporizador.current), []);
+  const aMover = partida.players.some((p, j) =>
+    p.tokens.some((t, i) => progresso[j]![i] !== t.progress),
+  );
+
   const lancar = () => {
     try {
       const v = 1 + Math.floor(Math.random() * 6);
       const resultado = rollDice(partida, v);
       setDado(v);
-      setPartida(resultado.state);
-      setJogadasPossiveis(resultado.legalTokenIndexes);
-      adicionarMsg(getTurnPlayer(partida).name, `jogou ${v}. ${resultado.state.message}`);
+      setLancamento((n) => n + 1);
+      setARolar(true);
+      // O resultado só conta quando o cubo parar.
+      temporizador.current = setTimeout(() => {
+        setARolar(false);
+        setPartida(resultado.state);
+        setJogadasPossiveis(resultado.legalTokenIndexes);
+        adicionarMsg(getTurnPlayer(partida).name, `jogou ${v}. ${resultado.state.message}`);
+      }, DURACAO_DADO);
     } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Não foi possível lançar."); }
   };
   const escolherPeca = (index: number) => {
@@ -480,8 +506,22 @@ function Tabuleiro() {
       naBase: progresso[j]!.map((valor) => valor < 0),
       jogaveis: vez === id ? jogadasPossiveis : [],
       onEscolher: escolherPeca,
+      // Caminho já feito pelas quatro peças (57 casas cada).
+      percentagem: Math.round(
+        (progresso[j]!.reduce((soma, valor) => soma + Math.max(0, valor), 0) / (4 * 57)) * 100,
+      ),
     };
   };
+
+  // Sem escolha real (uma só peça, ou peças na mesma casa): joga sozinho.
+  useEffect(() => {
+    const primeira = jogadasPossiveis[0];
+    if (primeira === undefined) return;
+    const pecas = getTurnPlayer(partida).tokens;
+    if (jogadasPossiveis.some((i) => pecas[i]!.progress !== pecas[primeira]!.progress)) return;
+    const t = setTimeout(() => escolherPeca(primeira), 350);
+    return () => clearTimeout(t);
+  }, [partida, jogadasPossiveis]);
 
   const enviar = () => {
     const t = texto.trim();
@@ -493,9 +533,10 @@ function Tabuleiro() {
   // Placar de um canto visual: o jogador local mostra a sua foto e não tem botão de silenciar.
   const renderPlacar = (id: CorId, alinhar: "left" | "right") =>
     id === corLocal ? (
-      <Placar id={id} alinhar={alinhar} foto={fotoLocal} />
+      <Placar id={id} alinhar={alinhar} foto={fotoLocal} vez={vez === id} />
     ) : (
       <Placar
+        vez={vez === id}
         id={id}
         alinhar={alinhar}
         silenciado={!!silenciados[id]}
@@ -504,13 +545,16 @@ function Tabuleiro() {
     );
 
   return (
-    <Shell back="/sala-espera">
+    <Shell back="/sala-espera" fixo>
       <div className="mb-3 flex items-start justify-between gap-2">
         {renderPlacar(cantoTL, "left")}
         {renderPlacar(cantoTR, "right")}
       </div>
 
-      <div className="rounded-2xl bg-secondary/60 p-2 shadow-soft ring-1 ring-border">
+      <div
+        className="mx-auto w-full rounded-2xl bg-secondary/60 p-2 shadow-soft ring-1 ring-border"
+        style={{ maxWidth: "calc(100dvh - 22rem)" }}
+      >
         {/* Rotação puramente visual: o estado lógico do tabuleiro mantém-se igual para todos. */}
         <div
           className="relative grid aspect-square w-full gap-[1px] transition-transform duration-300"
@@ -537,32 +581,22 @@ function Tabuleiro() {
 
       <div className="mt-3 flex items-center justify-between gap-2">
         {renderPlacar(cantoBL, "left")}
-        <button
+        <Dado
+          valor={dado}
+          lancamento={lancamento}
+          disabled={partida.status !== "playing" || partida.dice !== null || aRolar || aMover}
           onClick={lancar}
-          disabled={partida.status !== "playing" || partida.dice !== null}
-          className="btn-pop btn-primary flex h-16 w-16 shrink-0 items-center justify-center text-3xl font-bold"
-          aria-label="Lançar dado"
-        >
-          {["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"][dado - 1]}
-        </button>
+        />
         {renderPlacar(cantoBR, "right")}
       </div>
 
 
-      <section className="surface mt-3 space-y-3 p-3" aria-live="polite">
-        <div className="flex items-center justify-between gap-2">
-          <div><p className="text-xs text-muted-foreground">Vez de</p><p className="font-bold">{partida.status === "finished" ? `🏆 ${partida.players.find(p => p.id === partida.winnerId)?.name} venceu` : getTurnPlayer(partida).name}</p></div>
-          <span className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold">{partida.status === "finished" ? "Partida terminada" : partida.dice === null ? "Lança o dado" : `Dado: ${partida.dice}`}</span>
-        </div>
-        {jogadasPossiveis.length > 0 ? <div><p className="mb-2 text-sm font-semibold">Escolhe a peça que queres mover:</p><div className="grid grid-cols-4 gap-2">{jogadasPossiveis.map(i=><button key={i} onClick={()=>escolherPeca(i)} className="btn-pop btn-primary p-2 text-sm">Peça {i+1}</button>)}</div></div> : <p className="text-xs text-muted-foreground">{partida.message}</p>}
-        <div className="grid grid-cols-4 gap-1 text-center">{partida.players.map(p=><div key={p.id} className="rounded-lg bg-secondary p-2"><p className="text-xs font-bold">{p.name}</p><p className="text-[10px] text-muted-foreground">{p.tokens.filter(t=>t.progress===57).length}/4 na meta</p></div>)}</div>
-      </section>
 
       {/* Feed discreto estilo "live": tocar abre o histórico completo */}
       <button
         onClick={() => setHistoricoAberto(true)}
         aria-label="Ver histórico de mensagens"
-        className="mt-2 flex min-h-[52px] w-full flex-col items-start justify-end gap-0.5 overflow-hidden rounded-xl px-2 py-1 text-left"
+        className="mt-2 flex min-h-0 w-full flex-1 flex-col items-start justify-end gap-0.5 overflow-hidden rounded-xl px-2 py-1 text-left"
       >
         {visiveis.map((m, i) => {
           const idade = agora - m.ts;
@@ -578,6 +612,12 @@ function Tabuleiro() {
           );
         })}
       </button>
+
+      {partida.status === "finished" && (
+        <p className="surface mt-2 p-2 text-center font-bold">
+          🏆 {partida.players.find((p) => p.id === partida.winnerId)?.name} venceu!
+        </p>
+      )}
 
       {painel && (
         <div className="surface mt-2 grid grid-cols-6 gap-2 p-2 screen-in">
