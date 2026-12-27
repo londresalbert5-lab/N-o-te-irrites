@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { lerFotoPerfil } from "@/lib/perfil";
 import { createGame, rollDice, moveToken, getTurnPlayer, type GameState } from "@/game/engine";
+import { tokenCell } from "@/game/board";
 
 export const Route = createFileRoute("/tabuleiro")({
   // Perspetiva visual do jogador local (?cor=verde|vermelho|amarelo|azul).
@@ -141,7 +142,21 @@ function PecaXadrez({ corClasse }: { corClasse: string }) {
 
 
 /** Base de um jogador (6x6 do tabuleiro clássico) */
-function Base({ id, area, rotacao = 0 }: { id: CorId; area: string; rotacao?: number }) {
+function Base({
+  id,
+  area,
+  rotacao = 0,
+  naBase,
+  jogaveis,
+  onEscolher,
+}: {
+  id: CorId;
+  area: string;
+  rotacao?: number;
+  naBase: boolean[];
+  jogaveis: number[];
+  onEscolher: (index: number) => void;
+}) {
   const j = jogadores[id]!;
   return (
     <div
@@ -152,17 +167,113 @@ function Base({ id, area, rotacao = 0 }: { id: CorId; area: string; rotacao?: nu
       <div className="grid aspect-square w-full grid-cols-2 gap-[8%] rounded-lg bg-background/15 p-[8%] shadow-[inset_0_2px_8px_rgba(0,0,0,0.25)]">
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="relative flex aspect-square items-center justify-center">
-            <PecaXadrez corClasse={corTexto[id]} />
+            {naBase[i] && (
+              <button
+                onClick={() => onEscolher(i)}
+                disabled={!jogaveis.includes(i)}
+                aria-label={`Peça ${i + 1} ${id} na base`}
+                className={`relative z-10 flex h-full w-full items-center justify-center rounded-full ${
+                  jogaveis.includes(i) ? "animate-pulse ring-2 ring-background" : ""
+                }`}
+              >
+                <PecaXadrez corClasse={corTexto[id]} />
+              </button>
+            )}
           </div>
         ))}
       </div>
       <span
         style={{ transform: `rotate(${-rotacao}deg)` }}
-        className="absolute inset-0 flex items-center justify-center text-center text-[10px] font-bold text-background/90 drop-shadow-md"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-[10px] font-bold text-background/90 drop-shadow-md"
       >
         0%
       </span>
 
+    </div>
+  );
+}
+
+/** Progresso mostrado no ecrã: avança uma casa de cada vez até ao valor real. */
+function useProgressoAnimado(partida: GameState): number[][] {
+  const [mostrado, setMostrado] = useState(() =>
+    partida.players.map((p) => p.tokens.map((t) => t.progress)),
+  );
+  useEffect(() => {
+    const atrasado = partida.players.some((p, j) =>
+      p.tokens.some((t, i) => mostrado[j]![i] !== t.progress),
+    );
+    if (!atrasado) return;
+    const timer = setTimeout(() => {
+      setMostrado((anterior) =>
+        partida.players.map((p, j) =>
+          p.tokens.map((t, i) => {
+            const atual = anterior[j]![i]!;
+            // Sair da base e ser capturado são saltos directos.
+            if (atual < 0 || t.progress < atual) return t.progress;
+            return Math.min(atual + 1, t.progress);
+          }),
+        ),
+      );
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [partida, mostrado]);
+  return mostrado;
+}
+
+/** Peças fora da base, por cima das casas. */
+function PecasEmJogo({
+  partida,
+  progresso,
+  jogaveis,
+  onEscolher,
+}: {
+  partida: GameState;
+  progresso: number[][];
+  jogaveis: number[];
+  onEscolher: (index: number) => void;
+}) {
+  const pecas = partida.players.flatMap((p, j) =>
+    p.tokens.map((_, i) => ({
+      p,
+      i,
+      casa: tokenCell(p.color, progresso[j]![i]!),
+      jogavel: j === partida.currentPlayer && jogaveis.includes(i),
+    })),
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {pecas.map(({ p, i, casa, jogavel }) => {
+        if (!casa) return null;
+        // Peças na mesma casa são afastadas para se verem todas.
+        const juntas = pecas.filter((o) => String(o.casa) === String(casa));
+        const ordem = juntas.findIndex((o) => o.p.id === p.id && o.i === i);
+        const desvio = juntas.length > 1 ? 0.22 : 0;
+        const x = casa[1] + (ordem % 2 ? desvio : -desvio);
+        const y = casa[0] + (Math.floor(ordem / 2) % 2 ? desvio : -desvio);
+        return (
+          <button
+            key={`${p.id}-${i}`}
+            onClick={() => onEscolher(i)}
+            disabled={!jogavel}
+            aria-label={`Peça ${i + 1} ${p.color}`}
+            style={{
+              left: `${(x / 15) * 100}%`,
+              top: `${(y / 15) * 100}%`,
+              width: `${100 / 15}%`,
+              height: `${100 / 15}%`,
+              scale: juntas.length > 1 ? "0.8" : "1.25",
+              zIndex: jogavel ? 20 : 10,
+            }}
+            className={`absolute flex items-center justify-center rounded-full transition-all duration-150 ${
+              jogavel
+                ? "pointer-events-auto animate-pulse bg-background/70 ring-2 ring-foreground"
+                : ""
+            }`}
+          >
+            <PecaXadrez corClasse={corTexto[p.color]} />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -305,6 +416,7 @@ function Tabuleiro() {
   const { cor } = Route.useSearch();
   const corLocal: CorId = cor ?? "verde";
   const rotacao = getBoardRotation(corLocal);
+  const progresso = useProgressoAnimado(partida);
   const cantoTL = corNoCanto(0, corLocal);
   const cantoTR = corNoCanto(1, corLocal);
   const cantoBR = corNoCanto(2, corLocal);
@@ -361,6 +473,16 @@ function Tabuleiro() {
     } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Jogada inválida."); }
   };
 
+  const vez = getTurnPlayer(partida).color;
+  const propsBase = (id: CorId) => {
+    const j = partida.players.findIndex((p) => p.color === id);
+    return {
+      naBase: progresso[j]!.map((valor) => valor < 0),
+      jogaveis: vez === id ? jogadasPossiveis : [],
+      onEscolher: escolherPeca,
+    };
+  };
+
   const enviar = () => {
     const t = texto.trim();
     if (!t) return;
@@ -391,19 +513,25 @@ function Tabuleiro() {
       <div className="rounded-2xl bg-secondary/60 p-2 shadow-soft ring-1 ring-border">
         {/* Rotação puramente visual: o estado lógico do tabuleiro mantém-se igual para todos. */}
         <div
-          className="grid aspect-square w-full gap-[1px] transition-transform duration-300"
+          className="relative grid aspect-square w-full gap-[1px] transition-transform duration-300"
           style={{
             gridTemplateColumns: "repeat(15, minmax(0, 1fr))",
             gridTemplateRows: "repeat(15, minmax(0, 1fr))",
             transform: `rotate(${rotacao}deg)`,
           }}
         >
-          <Base id="verde" area="1 / 1 / 7 / 7" rotacao={rotacao} />
-          <Base id="vermelho" area="1 / 10 / 7 / 16" rotacao={rotacao} />
-          <Base id="amarelo" area="10 / 1 / 16 / 7" rotacao={rotacao} />
-          <Base id="azul" area="10 / 10 / 16 / 16" rotacao={rotacao} />
+          <Base id="verde" area="1 / 1 / 7 / 7" rotacao={rotacao} {...propsBase("verde")} />
+          <Base id="vermelho" area="1 / 10 / 7 / 16" rotacao={rotacao} {...propsBase("vermelho")} />
+          <Base id="amarelo" area="10 / 1 / 16 / 7" rotacao={rotacao} {...propsBase("amarelo")} />
+          <Base id="azul" area="10 / 10 / 16 / 16" rotacao={rotacao} {...propsBase("azul")} />
           <Percurso />
           <Centro />
+          <PecasEmJogo
+            partida={partida}
+            progresso={progresso}
+            jogaveis={jogadasPossiveis}
+            onEscolher={escolherPeca}
+          />
         </div>
       </div>
 
