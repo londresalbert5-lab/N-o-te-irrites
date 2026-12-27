@@ -13,7 +13,10 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(RedePlugin.class);
         super.onCreate(savedInstanceState);
+        // A voz dos outros toca sem precisar de um toque no ecrã.
+        getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         // Só o teclado encolhe a página, para não tapar a caixa de mensagem.
         View conteudo = findViewById(android.R.id.content);

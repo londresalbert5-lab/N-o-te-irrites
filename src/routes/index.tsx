@@ -54,7 +54,6 @@ function Index() {
         </Link>
       </nav>
 
-      <p className="mt-10 text-xs text-muted-foreground">versão visual · protótipo</p>
     </main>
   );
 }

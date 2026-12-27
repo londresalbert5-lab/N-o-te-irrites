@@ -1,22 +1,14 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
-import { Dado, DURACAO_DADO } from "@/components/Dado";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { Shell } from "@/components/Shell";
-import { lerFotoPerfil } from "@/lib/perfil";
-import { createGame, rollDice, moveToken, getTurnPlayer, type GameState } from "@/game/engine";
-import { tokenCell } from "@/game/board";
+import { Dado, DURACAO_DADO } from "@/components/Dado";
+import { lerPreferencias, type Formato } from "@/lib/perfil";
+import { agir, alternarMicrofone, alternarSilencio, sair, useSessao } from "@/lib/sessao";
+import { controla, type Estatistica, type Sala } from "@/lib/sala";
+import { COLORS, type Color, type GameState } from "@/game/engine";
+import { CASA_CIRCULAR, casaDoAnel, casaDoCorredor, posicaoPeca } from "@/game/board";
 
 export const Route = createFileRoute("/tabuleiro")({
-  // Perspetiva visual do jogador local (?cor=verde|vermelho|amarelo|azul).
-  validateSearch: (search: Record<string, unknown>): { cor?: CorId } => {
-    const c = search["cor"];
-    return (["verde", "vermelho", "amarelo", "azul"] as unknown[]).includes(c)
-      ? { cor: c as CorId }
-      : {};
-  },
-
-
-
   head: () => ({
     meta: [
       { title: "Tabuleiro — Não te Irrites" },
@@ -31,58 +23,69 @@ export const Route = createFileRoute("/tabuleiro")({
   component: Tabuleiro,
 });
 
-
-type CorId = "verde" | "vermelho" | "amarelo" | "azul";
-
-type Jogador = {
-  nome: string;
-  cor: string;
-  avatar: string;
-};
-
-const jogadores: Record<CorId, Jogador> = {
-  verde: { nome: "Verde", cor: "bg-p3", avatar: "🟢" },
-  vermelho: { nome: "Vermelho", cor: "bg-p1", avatar: "🔴" },
-  amarelo: { nome: "Amarelo", cor: "bg-p4", avatar: "🟡" },
-  azul: { nome: "Azul", cor: "bg-p2", avatar: "🔵" },
+const CORES: Record<Color, { nome: string; fundo: string; texto: string; avatar: string }> = {
+  verde: { nome: "Verde", fundo: "bg-p3", texto: "text-p3", avatar: "🟢" },
+  vermelho: { nome: "Vermelho", fundo: "bg-p1", texto: "text-p1", avatar: "🔴" },
+  azul: { nome: "Azul", fundo: "bg-p2", texto: "text-p2", avatar: "🔵" },
+  amarelo: { nome: "Amarelo", fundo: "bg-p4", texto: "text-p4", avatar: "🟡" },
 };
 
 const reacoes = ["😂", "😮", "😡", "🔥", "👏", "🥶"];
+
+/** Aspecto de cada formato escolhido nas Definições. */
+const ESTILOS: Record<Formato, { grelha: string; casa: string; base: string; moldura: string }> = {
+  classico: {
+    grelha: "gap-[1px]",
+    casa: "rounded-[3px] border border-background/20 shadow-[inset_0_-1px_2px_rgba(0,0,0,0.15)]",
+    base: "rounded-lg",
+    moldura: "rounded-2xl p-2",
+  },
+  circular: {
+    grelha: "",
+    casa: "rounded-full border border-background/30",
+    base: "rounded-full",
+    moldura: "rounded-full p-2",
+  },
+  moderno: {
+    grelha: "gap-[3px]",
+    casa: "rounded-full opacity-95 shadow-md",
+    base: "rounded-[30%] bg-gradient-to-br from-white/25 to-black/20 shadow-lg",
+    moldura: "rounded-3xl p-3",
+  },
+  compacto: {
+    grelha: "gap-0",
+    casa: "border border-background/30",
+    base: "rounded-none",
+    moldura: "rounded-md p-0.5 -mx-3",
+  },
+};
 
 /**
  * Ordem dos cantos no sentido horário: TL, TR, BR, BL.
  * A rotação é apenas visual — o estado lógico do tabuleiro não muda.
  */
-const CANTOS: CorId[] = ["verde", "vermelho", "azul", "amarelo"];
+const CANTOS: Color[] = ["verde", "vermelho", "azul", "amarelo"];
 
 /** Nº de quartos de volta (sentido horário) para colocar o jogador local em baixo. */
-export function getBoardRotation(localPlayerColor: CorId): number {
-  const idx = CANTOS.indexOf(localPlayerColor);
-  const k = (3 - (idx < 0 ? 0 : idx) + 4) % 4;
+export function getBoardRotation(localPlayerColor: Color): number {
+  const k = (3 - CANTOS.indexOf(localPlayerColor) + 4) % 4;
   return k * 90;
 }
 
-/** Cor apresentada num dado canto visual, já com a perspetiva do jogador local. */
-function corNoCanto(cantoVisual: number, localPlayerColor: CorId): CorId {
-  const k = getBoardRotation(localPlayerColor) / 90;
-  return CANTOS[(cantoVisual - k + 4) % 4]!;
-}
-
-const corTexto: Record<CorId, string> = {
-  verde: "text-p3",
-  vermelho: "text-p1",
-  azul: "text-p2",
-  amarelo: "text-p4",
+const AREAS: Record<Color, { linha: number; coluna: number }> = {
+  verde: { linha: 0, coluna: 0 },
+  vermelho: { linha: 0, coluna: 9 },
+  azul: { linha: 9, coluna: 9 },
+  amarelo: { linha: 9, coluna: 0 },
 };
 
+const pct = (v: number) => `${(v / 15) * 100}%`;
+
 /** Peão de xadrez 3D brilhente com sombra suave. */
-function PecaXadrez({ corClasse }: { corClasse: string }) {
+function PecaXadrez({ corClasse, rotacao }: { corClasse: string; rotacao: number }) {
   const uid = useId();
   const brilhoId = `${uid}-brilho`;
   const corpoId = `${uid}-corpo`;
-  const { cor } = Route.useSearch();
-  const corLocal: CorId = cor ?? "verde";
-  const rotacao = getBoardRotation(corLocal);
   return (
     <svg
       viewBox="0 0 100 100"
@@ -140,56 +143,61 @@ function PecaXadrez({ corClasse }: { corClasse: string }) {
 }
 
 
-/** Base de um jogador (6x6 do tabuleiro clássico) */
+/** Base de um jogador, num canto do tabuleiro. */
 function Base({
-  id,
-  area,
-  rotacao = 0,
+  cor,
+  formato,
+  rotacao,
   naBase,
   jogaveis,
-  onEscolher,
   percentagem,
 }: {
-  percentagem: number;
-  id: CorId;
-  area: string;
-  rotacao?: number;
+  cor: Color;
+  formato: Formato;
+  rotacao: number;
   naBase: boolean[];
   jogaveis: number[];
-  onEscolher: (index: number) => void;
+  percentagem: number | null;
 }) {
-  const j = jogadores[id]!;
+  const { linha, coluna } = AREAS[cor];
+  const circular = formato === "circular";
+  const lado = circular ? 3.2 : 6;
+  // No circular, as bases são discos pequenos fora do anel.
+  const canto = (v: number) => (circular && v > 0 ? 15 - lado : v);
+  const estilo: CSSProperties = circular
+    ? { position: "absolute", left: pct(canto(coluna)), top: pct(canto(linha)), width: pct(lado), height: pct(lado) }
+    : { gridArea: `${linha + 1} / ${coluna + 1} / ${linha + 7} / ${coluna + 7}`, position: "relative" };
   return (
     <div
-      style={{ gridArea: area }}
-      className={`relative flex items-center justify-center rounded-lg p-[8%] ${j.cor}`}
+      style={estilo}
+      className={`flex items-center justify-center p-[6%] ${ESTILOS[formato].base} ${CORES[cor].fundo}`}
     >
-
-      <div className="grid aspect-square w-full grid-cols-2 gap-[8%] rounded-lg bg-background/15 p-[8%] shadow-[inset_0_2px_8px_rgba(0,0,0,0.25)]">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="relative flex aspect-square items-center justify-center">
-            {naBase[i] && (
+      <div className="grid aspect-square w-full grid-cols-2 gap-[8%] rounded-[inherit] bg-background/15 p-[8%]">
+        {naBase.map((esta, i) => (
+          <div key={i} className="flex aspect-square items-center justify-center">
+            {esta && (
               <button
-                onClick={() => onEscolher(i)}
+                onClick={() => agir({ tipo: "mover", peca: i })}
                 disabled={!jogaveis.includes(i)}
-                aria-label={`Peça ${i + 1} ${id} na base`}
+                aria-label={`Peça ${i + 1} ${cor} na base`}
                 className={`relative z-10 flex h-full w-full items-center justify-center rounded-full ${
-                  jogaveis.includes(i) ? "animate-pulse ring-2 ring-background" : ""
+                  jogaveis.includes(i) ? "bg-background/60 ring-2 ring-foreground" : ""
                 }`}
               >
-                <PecaXadrez corClasse={corTexto[id]} />
+                <PecaXadrez corClasse={CORES[cor].texto} rotacao={rotacao} />
               </button>
             )}
           </div>
         ))}
       </div>
-      <span
-        style={{ transform: `rotate(${-rotacao}deg)` }}
-        className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-[10px] font-bold text-background/90 drop-shadow-md"
-      >
-        {percentagem}%
-      </span>
-
+      {percentagem !== null && (
+        <span
+          style={{ transform: `rotate(${-rotacao}deg)` }}
+          className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] font-bold text-background drop-shadow-md"
+        >
+          {percentagem}%
+        </span>
+      )}
     </div>
   );
 }
@@ -201,14 +209,14 @@ function useProgressoAnimado(partida: GameState): number[][] {
   );
   useEffect(() => {
     const atrasado = partida.players.some((p, j) =>
-      p.tokens.some((t, i) => mostrado[j]![i] !== t.progress),
+      p.tokens.some((t, i) => mostrado[j]?.[i] !== t.progress),
     );
     if (!atrasado) return;
     const timer = setTimeout(() => {
       setMostrado((anterior) =>
         partida.players.map((p, j) =>
           p.tokens.map((t, i) => {
-            const atual = anterior[j]![i]!;
+            const atual = anterior[j]?.[i] ?? t.progress;
             // Sair da base e ser capturado são saltos directos.
             if (atual < 0 || t.progress < atual) return t.progress;
             return Math.min(atual + 1, t.progress);
@@ -219,69 +227,6 @@ function useProgressoAnimado(partida: GameState): number[][] {
     return () => clearTimeout(timer);
   }, [partida, mostrado]);
   return mostrado;
-}
-
-/** Peças fora da base, por cima das casas. */
-function PecasEmJogo({
-  partida,
-  progresso,
-  jogaveis,
-  onEscolher,
-}: {
-  partida: GameState;
-  progresso: number[][];
-  jogaveis: number[];
-  onEscolher: (index: number) => void;
-}) {
-  const pecas = partida.players.flatMap((p, j) =>
-    p.tokens.map((_, i) => ({
-      p,
-      i,
-      casa: tokenCell(p.color, progresso[j]![i]!),
-      jogavel: j === partida.currentPlayer && jogaveis.includes(i),
-    })),
-  );
-  return (
-    <div className="pointer-events-none absolute inset-0">
-      {pecas.map(({ p, i, casa, jogavel }) => {
-        if (!casa) return null;
-        // Peças na mesma casa são afastadas para se verem todas.
-        const juntas = pecas.filter((o) => String(o.casa) === String(casa));
-        const ordem = juntas.findIndex((o) => o.p.id === p.id && o.i === i);
-        const desvio = juntas.length > 1 ? 0.22 : 0;
-        const x = casa[1] + (ordem % 2 ? desvio : -desvio);
-        const y = casa[0] + (Math.floor(ordem / 2) % 2 ? desvio : -desvio);
-        return (
-          <button
-            key={`${p.id}-${i}`}
-            onClick={() => onEscolher(i)}
-            disabled={!jogavel}
-            aria-label={`Peça ${i + 1} ${p.color}`}
-            style={{
-              left: `${(x / 15) * 100}%`,
-              top: `${(y / 15) * 100}%`,
-              width: `${100 / 15}%`,
-              height: `${100 / 15}%`,
-              scale: juntas.length > 1 ? "0.8" : "1.25",
-              zIndex: jogavel ? 20 : 10,
-            }}
-            className={`absolute flex items-center justify-center rounded-full transition-[left,top] duration-200 ease-linear ${
-              jogavel
-                ? "pointer-events-auto bg-background/70 ring-2 ring-foreground"
-                : ""
-            }`}
-          >
-            <span
-              key={progresso[partida.players.indexOf(p)]![i]}
-              className="peca-salto flex h-full w-full items-center justify-center"
-            >
-              <PecaXadrez corClasse={corTexto[p.color]} />
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** Devolve a classe de cor de cada casa do percurso */
@@ -305,21 +250,52 @@ function casaCor(r: number, c: number): { cls: string; estrela?: boolean } {
   return { cls: "bg-track" };
 }
 
-function Percurso() {
+/** Casas do percurso, em grelha ou em anel. */
+function Percurso({ formato }: { formato: Formato }) {
+  const estilo = ESTILOS[formato].casa;
+  const estrela = <span className="text-[7px] leading-none text-background/60">★</span>;
   const casas: React.ReactElement[] = [];
+  if (formato === "circular") {
+    const disco = (key: string, [r, c]: readonly [number, number], cls: string, marca: boolean) => (
+      <div
+        key={key}
+        style={{
+          position: "absolute",
+          left: pct(c + (1 - CASA_CIRCULAR) / 2),
+          top: pct(r + (1 - CASA_CIRCULAR) / 2),
+          width: pct(CASA_CIRCULAR),
+          height: pct(CASA_CIRCULAR),
+        }}
+        className={`flex items-center justify-center ${estilo} ${cls}`}
+      >
+        {marca && estrela}
+      </div>
+    );
+    const saidas: Record<number, Color> = { 0: "verde", 13: "vermelho", 26: "azul", 39: "amarelo" };
+    for (let i = 0; i < 52; i++) {
+      const saida = saidas[i];
+      casas.push(
+        disco(`a${i}`, casaDoAnel(i), saida ? CORES[saida].fundo : "bg-track", !!saida || [8, 21, 34, 47].includes(i)),
+      );
+    }
+    for (const cor of COLORS)
+      for (let n = 0; n < 5; n++)
+        casas.push(disco(`${cor}${n}`, casaDoCorredor(cor, n), CORES[cor].fundo, false));
+    return <>{casas}</>;
+  }
   for (let r = 0; r < 15; r++) {
     for (let c = 0; c < 15; c++) {
       const naCruz = (r >= 6 && r <= 8) || (c >= 6 && c <= 8);
       const noCentro = r >= 6 && r <= 8 && c >= 6 && c <= 8;
       if (!naCruz || noCentro) continue;
-      const { cls, estrela } = casaCor(r, c);
+      const casa = casaCor(r, c);
       casas.push(
         <div
           key={`${r}-${c}`}
           style={{ gridRow: r + 1, gridColumn: c + 1 }}
-          className={`flex items-center justify-center rounded-[3px] border border-background/20 shadow-[inset_0_-1px_2px_rgba(0,0,0,0.15)] ${cls}`}
+          className={`flex items-center justify-center ${estilo} ${casa.cls}`}
         >
-          {estrela && <span className="text-[7px] leading-none text-background/60">★</span>}
+          {casa.estrela && estrela}
         </div>,
       );
     }
@@ -338,239 +314,304 @@ function Centro() {
   );
 }
 
+/** Peças fora da base, por cima das casas. */
+function PecasEmJogo({
+  partida,
+  sala,
+  formato,
+  rotacao,
+  progresso,
+  jogaveis,
+  minhas,
+}: {
+  partida: GameState;
+  sala: Sala;
+  formato: Formato;
+  rotacao: number;
+  progresso: number[][];
+  jogaveis: number[];
+  /** Cor cujas peças mostram o nome. */
+  minhas: Color | null;
+}) {
+  const pecas = partida.players.flatMap((p, j) =>
+    p.tokens.map((t, i) => {
+      const valor = progresso[j]?.[i] ?? t.progress;
+      return {
+        p,
+        i,
+        valor,
+        casa: posicaoPeca(formato, p.color, valor),
+        jogavel: j === partida.currentPlayer && jogaveis.includes(i),
+      };
+    }),
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {pecas.map(({ p, i, valor, casa, jogavel }) => {
+        if (!casa) return null;
+        // Peças na mesma casa são afastadas para se verem todas.
+        const juntas = pecas.filter((o) => String(o.casa) === String(casa));
+        const ordem = juntas.findIndex((o) => o.p.id === p.id && o.i === i);
+        const desvio = juntas.length > 1 ? 0.22 : 0;
+        const x = casa[1] + (ordem % 2 ? desvio : -desvio);
+        const y = casa[0] + (Math.floor(ordem / 2) % 2 ? desvio : -desvio);
+        const nome = sala.pessoas.find((o) => o.cor === p.color)?.pecas[i];
+        return (
+          <button
+            key={`${p.id}-${i}`}
+            onClick={() => agir({ tipo: "mover", peca: i })}
+            disabled={!jogavel}
+            aria-label={nome ?? `Peça ${i + 1} ${p.color}`}
+            style={{
+              left: pct(x),
+              top: pct(y),
+              width: pct(1),
+              height: pct(1),
+              scale: juntas.length > 1 ? "0.8" : "1.25",
+              zIndex: jogavel ? 20 : 10,
+            }}
+            className={`absolute flex items-center justify-center rounded-full transition-[left,top] duration-200 ease-linear ${
+              jogavel ? "pointer-events-auto bg-background/70 ring-2 ring-foreground" : ""
+            }`}
+          >
+            <span key={valor} className="peca-salto flex h-full w-full items-center justify-center">
+              <PecaXadrez corClasse={CORES[p.color].texto} rotacao={rotacao} />
+            </span>
+            {minhas === p.color && nome && (
+              <span
+                style={{ transform: `rotate(${-rotacao}deg)` }}
+                className="pointer-events-none absolute inset-0 flex items-end justify-center"
+              >
+                <span className="whitespace-nowrap rounded bg-background/80 px-0.5 text-[6px] font-bold leading-tight">
+                  {nome}
+                </span>
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Placar({
-  id,
-  alinhar,
+  cor,
+  nome,
   foto,
+  alinhar,
   vez,
   estatistica,
+  silenciado,
+  onSilenciar,
 }: {
-  estatistica: Estatistica;
-  vez: boolean;
-  id: CorId;
+  cor: Color;
+  nome: string;
+  foto: string | null;
   alinhar: "left" | "right";
-  foto?: string | null;
+  vez: boolean;
+  estatistica: Estatistica;
+  silenciado: boolean;
+  onSilenciar: (() => void) | null;
 }) {
-  const j = jogadores[id]!;
   return (
     <div
       className={`flex items-center gap-2 ${alinhar === "right" ? "flex-row-reverse text-right" : ""}`}
     >
       <div
-        className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full ${j.cor} text-xl shadow-pop ${
+        className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl shadow-pop ${CORES[cor].fundo} ${
           vez ? "scale-110 ring-4 ring-foreground" : "ring-2 ring-background/40"
         }`}
       >
         {foto ? (
-          <img src={foto} alt={`Avatar de ${j.nome}`} className="h-full w-full object-cover" />
+          <img src={foto} alt={`Avatar de ${nome}`} className="h-full w-full object-cover" />
         ) : (
-          j.avatar
+          CORES[cor].avatar
         )}
       </div>
       <div className={`flex flex-col ${alinhar === "right" ? "items-end" : "items-start"}`}>
         <p className="flex max-w-[124px] items-center gap-1 text-sm font-bold leading-tight">
-          <span className="truncate">{j.nome}</span>
+          <span className="truncate">{nome}</span>
+          {onSilenciar && (
+            <button
+              onClick={onSilenciar}
+              aria-label={`${silenciado ? "Reativar" : "Silenciar"} áudio de ${nome}`}
+              aria-pressed={silenciado}
+              className="btn-pop shrink-0 rounded-full bg-card/80 px-1 text-xs"
+            >
+              {silenciado ? "🔇" : "🔊"}
+            </button>
+          )}
         </p>
-        <p className="mt-0 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-card/80 px-1 py-0 text-[8px] font-semibold leading-none text-muted-foreground">
-          <span>⚔️</span> <span>{estatistica.ataques}</span> <span className="opacity-40">|</span> <span>💀</span> <span>{estatistica.mortes}</span>
+        <p className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-card/80 px-1 text-[8px] font-semibold text-muted-foreground">
+          <span>⚔️</span> <span>{estatistica.ataques}</span> <span className="opacity-40">|</span>{" "}
+          <span>💀</span> <span>{estatistica.mortes}</span>
         </p>
       </div>
     </div>
   );
 }
 
-type Msg = { id: number; autor: string; texto: string };
-
-type Estatistica = { ataques: number; mortes: number };
-
-let nextMsgId = 1;
-
 function Tabuleiro() {
-  const [dado, setDado] = useState(1);
-  const [partida, setPartida] = useState<GameState>(() => createGame([
-    { id: "verde", name: jogadores.verde.nome, color: "verde" },
-    { id: "vermelho", name: jogadores.vermelho.nome, color: "vermelho" },
-    { id: "azul", name: jogadores.azul.nome, color: "azul" },
-    { id: "amarelo", name: jogadores.amarelo.nome, color: "amarelo" },
-  ]));
-  const [jogadasPossiveis, setJogadasPossiveis] = useState<number[]>([]);
-  const [mensagens, setMensagens] = useState<Msg[]>([]);
-  // Capturas feitas e sofridas nesta partida.
-  const [estatisticas, setEstatisticas] = useState<Record<string, Estatistica>>({});
+  const sessao = useSessao();
+  const navigate = useNavigate();
+  const partida = sessao.sala.partida;
+  useEffect(() => {
+    if (!partida) void navigate({ to: sessao.modo === "nenhum" ? "/jogar" : "/sala-espera" });
+  }, [partida, sessao.modo, navigate]);
+  return partida ? <Partida partida={partida} /> : null;
+}
+
+/** Só mostra o resultado do dado depois de o cubo parar. */
+function useDepoisDoDado(sala: Sala) {
+  const [visto, setVisto] = useState(sala);
+  useEffect(() => {
+    if (sala.lancamento === visto.lancamento) {
+      setVisto(sala);
+      return;
+    }
+    const t = setTimeout(() => setVisto(sala), DURACAO_DADO);
+    return () => clearTimeout(t);
+  }, [sala, visto.lancamento]);
+  return { visto, aRolar: sala.lancamento !== visto.lancamento };
+}
+
+function Partida({ partida: real }: { partida: GameState }) {
+  const sessao = useSessao();
+  const navigate = useNavigate();
+  const { visto, aRolar } = useDepoisDoDado(sessao.sala);
+  const partida = visto.partida ?? real;
+  const progresso = useProgressoAnimado(partida);
+  const [formato, setFormato] = useState<Formato>("classico");
   const [painel, setPainel] = useState(false);
-  // Avatar do jogador local: apenas leitura, definido nas Definições.
-  const [fotoLocal, setFotoLocal] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
   const [confirmarSaida, setConfirmarSaida] = useState(false);
-  // Cor do jogador local. Só afeta a perspetiva visual, nunca o estado da partida.
-  const { cor } = Route.useSearch();
-  const corLocal: CorId = cor ?? "verde";
+  useEffect(() => setFormato(lerPreferencias().formato), []);
+
+  const emRede = sessao.modo === "anfitriao" || sessao.modo === "convidado";
+  const eu = sessao.sala.pessoas.find((p) => p.id === sessao.meuId);
+  const corLocal: Color = eu?.cor ?? "verde";
   const rotacao = getBoardRotation(corLocal);
-  const progresso = useProgressoAnimado(partida);
-  const cantoTL = corNoCanto(0, corLocal);
-  const cantoTR = corNoCanto(1, corLocal);
-  const cantoBR = corNoCanto(2, corLocal);
-  const cantoBL = corNoCanto(3, corLocal);
-
-
-
-
-
-  useEffect(() => {
-    setFotoLocal(lerFotoPerfil());
-  }, []);
-
-  function adicionarMsg(autor: string, textoMsg: string) {
-    setMensagens((lista) => [...lista, { id: nextMsgId++, autor, texto: textoMsg }].slice(-30));
-  }
-
-  const [lancamento, setLancamento] = useState(0);
-  const [aRolar, setARolar] = useState(false);
-  const temporizador = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(temporizador.current), []);
+  const vez = partida.players[partida.currentPlayer]!.color;
+  const posso = sessao.modo === "local" || controla(sessao.sala, sessao.meuId, vez);
   const aMover = partida.players.some((p, j) =>
-    p.tokens.some((t, i) => progresso[j]![i] !== t.progress),
+    p.tokens.some((t, i) => progresso[j]?.[i] !== t.progress),
   );
-
-  const lancar = () => {
-    try {
-      const v = 1 + Math.floor(Math.random() * 6);
-      const resultado = rollDice(partida, v);
-      setDado(v);
-      setLancamento((n) => n + 1);
-      setARolar(true);
-      // O resultado só conta quando o cubo parar.
-      temporizador.current = setTimeout(() => {
-        setARolar(false);
-        setPartida(resultado.state);
-        setJogadasPossiveis(resultado.legalTokenIndexes);
-        adicionarMsg(
-          getTurnPlayer(partida).name,
-          resultado.legalTokenIndexes.length ? `jogou ${v}` : `jogou ${v}. ${resultado.state.message}`,
-        );
-      }, DURACAO_DADO);
-    } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Não foi possível lançar."); }
-  };
-  const escolherPeca = (index: number) => {
-    try {
-      const resultado = moveToken(partida, index);
-      setPartida(resultado.state);
-      setJogadasPossiveis([]);
-      const autor = getTurnPlayer(partida).color;
-      if (resultado.captured.length) {
-        setEstatisticas((anteriores) => {
-          const novas = { ...anteriores };
-          const somar = (id: string, ataques: number, mortes: number) => {
-            const e = novas[id] ?? { ataques: 0, mortes: 0 };
-            novas[id] = { ataques: e.ataques + ataques, mortes: e.mortes + mortes };
-          };
-          somar(autor, resultado.captured.length, 0);
-          resultado.captured.forEach((id) => somar(id, 0, 1));
-          return novas;
-        });
-      }
-      if (resultado.captured.length || resultado.state.status === "finished") {
-        adicionarMsg("Jogo", resultado.state.message);
-      }
-    } catch (e) { adicionarMsg("Sistema", e instanceof Error ? e.message : "Jogada inválida."); }
-  };
-
-  const vez = getTurnPlayer(partida).color;
-  const propsBase = (id: CorId) => {
-    const j = partida.players.findIndex((p) => p.color === id);
-    return {
-      naBase: progresso[j]!.map((valor) => valor < 0),
-      jogaveis: vez === id ? jogadasPossiveis : [],
-      onEscolher: escolherPeca,
-      // Caminho já feito pelas quatro peças (56 casas cada).
-      percentagem: Math.round(
-        (progresso[j]!.reduce((soma, valor) => soma + Math.max(0, valor), 0) / (4 * 56)) * 100,
-      ),
-    };
-  };
+  const jogaveis = posso && !aRolar && !aMover ? visto.jogadas : [];
 
   // Sem escolha real (uma só peça, ou peças na mesma casa): joga sozinho.
+  const escolhas = jogaveis.map((i) => partida.players[partida.currentPlayer]!.tokens[i]!.progress);
+  const automatica = escolhas.length && new Set(escolhas).size === 1 ? jogaveis[0]! : null;
   useEffect(() => {
-    const primeira = jogadasPossiveis[0];
-    if (primeira === undefined) return;
-    const pecas = getTurnPlayer(partida).tokens;
-    if (jogadasPossiveis.some((i) => pecas[i]!.progress !== pecas[primeira]!.progress)) return;
-    const t = setTimeout(() => escolherPeca(primeira), 350);
+    if (automatica === null) return;
+    const t = setTimeout(() => agir({ tipo: "mover", peca: automatica }), 350);
     return () => clearTimeout(t);
-  }, [partida, jogadasPossiveis]);
+  }, [automatica, partida]);
+
+  // Cor que aparece em cada canto do ecrã, já com a perspectiva local.
+  const noCanto = (canto: number) => CANTOS[(canto - rotacao / 90 + 4) % 4]!;
+  const renderPlacar = (cor: Color, alinhar: "left" | "right") => {
+    const jogador = partida.players.find((p) => p.color === cor);
+    if (!jogador) return <div />;
+    const pessoa = sessao.sala.pessoas.find((p) => p.cor === cor);
+    return (
+      <Placar
+        cor={cor}
+        nome={jogador.name}
+        foto={pessoa?.foto ?? null}
+        alinhar={alinhar}
+        vez={vez === cor}
+        estatistica={visto.estatisticas[cor] ?? { ataques: 0, mortes: 0 }}
+        silenciado={!!(pessoa && sessao.silenciados[pessoa.id])}
+        onSilenciar={
+          emRede && pessoa && pessoa.id !== sessao.meuId ? () => alternarSilencio(pessoa.id) : null
+        }
+      />
+    );
+  };
 
   const enviar = () => {
-    const t = texto.trim();
-    if (!t) return;
-    adicionarMsg(jogadores[corLocal].nome, t);
+    agir({ tipo: "chat", texto });
     setTexto("");
   };
 
-  // Placar de um canto visual: o jogador local mostra a sua foto.
-  const renderPlacar = (id: CorId, alinhar: "left" | "right") => (
-    <Placar
-      id={id}
-      alinhar={alinhar}
-      foto={id === corLocal ? fotoLocal : null}
-      vez={vez === id}
-      estatistica={estatisticas[id] ?? { ataques: 0, mortes: 0 }}
-    />
-  );
-
+  const estilo = ESTILOS[formato];
   return (
-    <Shell back="/sala-espera" fixo>
+    <Shell fixo>
       <div className="mb-3 flex items-start justify-between gap-2">
-        {renderPlacar(cantoTL, "left")}
-        {renderPlacar(cantoTR, "right")}
+        {renderPlacar(noCanto(0), "left")}
+        {renderPlacar(noCanto(1), "right")}
       </div>
 
       <div
-        className="mx-auto w-full rounded-2xl bg-secondary/60 p-2 shadow-soft ring-1 ring-border"
-        style={{ maxWidth: "calc(100dvh - 22rem)" }}
+        className={`mx-auto bg-secondary/60 shadow-soft ring-1 ring-border ${estilo.moldura} ${formato === "compacto" ? "" : "w-full"}`}
+        style={{ maxWidth: "calc(100dvh - 20rem)", width: formato === "compacto" ? "calc(100% + 1.5rem)" : undefined }}
       >
-        {/* Rotação puramente visual: o estado lógico do tabuleiro mantém-se igual para todos. */}
         <div
-          className="relative grid aspect-square w-full gap-[1px] transition-transform duration-300"
+          className={`relative grid aspect-square w-full transition-transform duration-300 ${estilo.grelha}`}
           style={{
             gridTemplateColumns: "repeat(15, minmax(0, 1fr))",
             gridTemplateRows: "repeat(15, minmax(0, 1fr))",
             transform: `rotate(${rotacao}deg)`,
           }}
         >
-          <Base id="verde" area="1 / 1 / 7 / 7" rotacao={rotacao} {...propsBase("verde")} />
-          <Base id="vermelho" area="1 / 10 / 7 / 16" rotacao={rotacao} {...propsBase("vermelho")} />
-          <Base id="amarelo" area="10 / 1 / 16 / 7" rotacao={rotacao} {...propsBase("amarelo")} />
-          <Base id="azul" area="10 / 10 / 16 / 16" rotacao={rotacao} {...propsBase("azul")} />
-          <Percurso />
-          <Centro />
+          {COLORS.map((cor) => {
+            const j = partida.players.findIndex((p) => p.color === cor);
+            const valores = j < 0 ? null : progresso[j]!;
+            return (
+              <Base
+                key={cor}
+                cor={cor}
+                formato={formato}
+                rotacao={rotacao}
+                naBase={valores ? valores.map((v) => v < 0) : [false, false, false, false]}
+                jogaveis={cor === vez ? jogaveis : []}
+                // Caminho já feito pelas quatro peças (56 casas cada).
+                percentagem={
+                  valores
+                    ? Math.round((valores.reduce((s, v) => s + Math.max(0, v), 0) / (4 * 56)) * 100)
+                    : null
+                }
+              />
+            );
+          })}
+          <Percurso formato={formato} />
+          {formato === "circular" ? (
+            <div
+              style={{ position: "absolute", left: pct(6.1), top: pct(6.1), width: pct(2.8), height: pct(2.8) }}
+              className="rounded-full bg-[conic-gradient(from_45deg,var(--p2),var(--p4),var(--p3),var(--p1),var(--p2))]"
+            />
+          ) : (
+            <Centro />
+          )}
           <PecasEmJogo
             partida={partida}
+            sala={sessao.sala}
+            formato={formato}
+            rotacao={rotacao}
             progresso={progresso}
-            jogaveis={jogadasPossiveis}
-            onEscolher={escolherPeca}
+            jogaveis={jogaveis}
+            minhas={sessao.modo === "local" ? vez : (eu?.cor ?? null)}
           />
         </div>
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-2">
-        {renderPlacar(cantoBL, "left")}
+        {renderPlacar(noCanto(3), "left")}
         <Dado
-          valor={dado}
-          lancamento={lancamento}
-          disabled={partida.status !== "playing" || partida.dice !== null || aRolar || aMover}
-          onClick={lancar}
+          valor={sessao.sala.dado}
+          lancamento={sessao.sala.lancamento}
+          disabled={!posso || aRolar || aMover || partida.status !== "playing" || partida.dice !== null}
+          onClick={() => agir({ tipo: "lancar" })}
         />
-        {renderPlacar(cantoBR, "right")}
+        {renderPlacar(noCanto(2), "right")}
       </div>
-
-
 
       {/* Chat ao estilo "live": as mensagens sobem e desvanecem no topo. */}
       <div
         aria-live="polite"
         className="mt-2 flex min-h-0 w-full flex-1 flex-col items-start justify-end gap-0.5 overflow-hidden px-2 py-1 [mask-image:linear-gradient(to_bottom,transparent,black_60%)]"
       >
-        {mensagens.map((m) => (
+        {visto.mensagens.map((m) => (
           <p
             key={m.id}
             className="screen-in max-w-full shrink-0 truncate rounded-full bg-card/50 px-2.5 py-0.5 text-[11px] text-foreground/90"
@@ -580,19 +621,21 @@ function Tabuleiro() {
         ))}
       </div>
 
+      {sessao.aviso && <p className="surface mb-2 p-2 text-center text-xs">{sessao.aviso}</p>}
+
       {partida.status === "finished" && (
-        <p className="surface mt-2 p-2 text-center font-bold">
+        <p className="surface mb-2 p-2 text-center font-bold">
           🏆 {partida.players.find((p) => p.id === partida.winnerId)?.name} venceu!
         </p>
       )}
 
       {painel && (
-        <div className="surface mt-2 grid grid-cols-6 gap-2 p-2 screen-in">
+        <div className="surface mb-2 grid grid-cols-6 gap-2 p-2 screen-in">
           {reacoes.map((r) => (
             <button
               key={r}
               onClick={() => {
-                adicionarMsg(jogadores[corLocal].nome, `reagiu! ${r}`);
+                agir({ tipo: "chat", texto: r });
                 setPainel(false);
               }}
               className="btn-pop btn-ghost py-2 text-xl"
@@ -603,7 +646,7 @@ function Tabuleiro() {
         </div>
       )}
 
-      <div className="surface mt-3 flex items-center gap-1.5 p-1.5">
+      <div className="surface flex items-center gap-1.5 p-1.5">
         <button
           onClick={() => setConfirmarSaida(true)}
           aria-label="Sair da partida"
@@ -611,6 +654,18 @@ function Tabuleiro() {
         >
           🚪
         </button>
+        {emRede && (
+          <button
+            onClick={alternarMicrofone}
+            aria-label={sessao.microfone ? "Desligar microfone" : "Ligar microfone"}
+            aria-pressed={sessao.microfone}
+            className={`btn-pop flex h-9 w-9 shrink-0 items-center justify-center text-lg ${
+              sessao.microfone ? "btn-primary" : "btn-ghost"
+            }`}
+          >
+            {sessao.microfone ? "🎙️" : "🔇"}
+          </button>
+        )}
         <div className="relative min-w-0 flex-1">
           <input
             value={texto}
@@ -647,22 +702,26 @@ function Tabuleiro() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="surface w-full max-w-xs rounded-2xl p-5 text-center shadow-pop">
             <p className="mb-5 text-sm font-semibold leading-snug">
-              Tem certeza que deseja voltar para a sala de espera?
+              {sessao.modo === "anfitriao"
+                ? "Sair fecha a sala para todos. Queres sair?"
+                : "Queres sair da partida?"}
             </p>
             <div className="flex gap-3">
               <button
                 onClick={() => setConfirmarSaida(false)}
                 className="btn-pop btn-ghost flex-1 rounded-xl py-2 text-xs font-semibold"
               >
-                Continuar jogando
+                Continuar a jogar
               </button>
-              <Link
-                to="/sala-espera"
-                onClick={() => setConfirmarSaida(false)}
+              <button
+                onClick={() => {
+                  sair();
+                  void navigate({ to: "/jogar" });
+                }}
                 className="btn-pop btn-primary flex-1 rounded-xl py-2 text-xs font-semibold"
               >
-                Voltar para a sala de espera
-              </Link>
+                Sair
+              </button>
             </div>
           </div>
         </div>

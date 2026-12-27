@@ -1,7 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/Shell";
-import { guardarFotoPerfil, lerFotoPerfil, removerFotoPerfil } from "@/lib/perfil";
+import {
+  guardarFotoPerfil,
+  guardarPreferencias,
+  lerFotoPerfil,
+  lerPreferencias,
+  removerFotoPerfil,
+  type Formato,
+  type Preferencias,
+} from "@/lib/perfil";
+import { useSessao } from "@/lib/sessao";
 
 export const Route = createFileRoute("/definicoes")({
   head: () => ({
@@ -18,7 +27,7 @@ export const Route = createFileRoute("/definicoes")({
   component: Definicoes,
 });
 
-const formatos = [
+const formatos: { id: Formato; nome: string; emoji: string }[] = [
   { id: "classico", nome: "Clássico", emoji: "🎯" },
   { id: "circular", nome: "Circular", emoji: "🌀" },
   { id: "moderno", nome: "Moderno", emoji: "✨" },
@@ -28,14 +37,23 @@ const formatos = [
 const cores = ["bg-p1", "bg-p2", "bg-p3", "bg-p4"];
 
 function Definicoes() {
-  const [pecas, setPecas] = useState(["Ronaldo", "Messi", "Neymar", "Mbappé"]);
-  const [formato, setFormato] = useState("classico");
+  const [prefs, setPrefs] = useState<Preferencias | null>(null);
+  const partida = useSessao().sala.partida;
+  const pecas = prefs?.pecas ?? [];
+  const formato = prefs?.formato;
+  /** Cada alteração fica logo guardada. */
+  const mudar = (m: Partial<Preferencias>) => {
+    const novas = { ...lerPreferencias(), ...m };
+    guardarPreferencias(novas);
+    setPrefs(novas);
+  };
   const [foto, setFoto] = useState<string | null>(null);
   const [previa, setPrevia] = useState<string | null>(null);
   const inputFoto = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setFoto(lerFotoPerfil());
+    setPrefs(lerPreferencias());
   }, []);
 
   const escolherFicheiro = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -55,7 +73,7 @@ function Definicoes() {
   };
 
   return (
-    <Shell title="Definições" subtitle="Personaliza o teu jogo" back="/">
+    <Shell title="Definições" subtitle="Personaliza o teu jogo" back={partida ? "/tabuleiro" : "/"}>
       <section className="surface mb-5 p-4">
         <h2 className="mb-3 text-lg font-bold">Foto do perfil</h2>
         <div className="flex items-center gap-4">
@@ -121,16 +139,20 @@ function Definicoes() {
       </section>
 
       <section className="surface mb-5 p-4">
-        <h2 className="mb-3 text-lg font-bold">Minhas 4 peças</h2>
+        <h2 className="text-lg font-bold">Minhas 4 peças</h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Os nomes aparecem nas tuas peças. Numa sala, contam os que tinhas ao entrar.
+        </p>
         <div className="flex flex-col gap-3">
           {pecas.map((p, i) => (
             <label key={i} className="flex items-center gap-3">
               <span className={`h-9 w-9 shrink-0 rounded-full ${cores[i]}`} />
               <input
                 value={p}
+                maxLength={14}
                 aria-label={`Peça ${i + 1}`}
                 onChange={(e) =>
-                  setPecas((ps) => ps.map((v, k) => (k === i ? e.target.value : v)))
+                  mudar({ pecas: pecas.map((v, k) => (k === i ? e.target.value : v)) })
                 }
                 className="w-full rounded-2xl border border-input bg-secondary px-4 py-3 font-semibold outline-none focus:ring-2 focus:ring-ring"
               />
@@ -145,7 +167,7 @@ function Definicoes() {
           {formatos.map((f) => (
             <button
               key={f.id}
-              onClick={() => setFormato(f.id)}
+              onClick={() => mudar({ formato: f.id })}
               className={`btn-pop flex flex-col items-center gap-1 px-3 py-5 font-bold ${
                 formato === f.id ? "btn-primary" : "btn-ghost"
               }`}

@@ -20,6 +20,8 @@ jobs:
           java-version: 21
       - run: bun install
       - run: bun run test
+      - name: Verificar tipos
+        run: bunx tsc --noEmit
       - run: bun run build
         env:
           APK: "1"
@@ -32,11 +34,21 @@ jobs:
           cp www/_shell.html www/index.html
       - name: Criar projecto Android
         run: |
-          bun add @capacitor/core@7 @capacitor/android@7
-          bun add -d @capacitor/cli@7
           bunx cap add android
           bunx cap sync android
-          cp nativo/MainActivity.java android/app/src/main/java/ao/naoteirrites/app/MainActivity.java
+          cp nativo/*.java android/app/src/main/java/ao/naoteirrites/app/
+          for p in ACCESS_NETWORK_STATE ACCESS_WIFI_STATE RECORD_AUDIO MODIFY_AUDIO_SETTINGS VIBRATE; do
+            sed -i "s#</manifest>#    <uses-permission android:name=\"android.permission.$p\" />\n</manifest>#" android/app/src/main/AndroidManifest.xml
+          done
+      # A mesma assinatura em todas as compilações permite actualizar sem desinstalar.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+      - name: Criar assinatura de teste se não existir
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - name: Compilar APK
         run: cd android && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

@@ -38,3 +38,32 @@ export function tokenCell(color: Color, progress: number): Cell | null {
   if (progress > 50) return HOME_CELLS[color][progress - 51]!;
   return TRACK_CELLS[trackPosition(color, progress)!]!;
 }
+
+export type FormatoTabuleiro = "classico" | "circular" | "moderno" | "compacto";
+
+/** Raios do tabuleiro circular, em unidades de uma grelha 15x15. */
+export const RAIO_PERCURSO = 5.5;
+const RAIOS_CORREDOR = [4.6, 3.9, 3.2, 2.5, 1.8];
+export const CASA_CIRCULAR = 0.66;
+
+/** Canto superior esquerdo de uma casa de lado 1 centrada no ângulo e raio dados. */
+function polar(graus: number, raio: number): Cell {
+  const a = (graus * Math.PI) / 180;
+  return [7 + raio * Math.sin(a), 7 + raio * Math.cos(a)];
+}
+
+/** Casa `i` do anel; a casa 50 (antes do corredor verde) fica à esquerda. */
+export const casaDoAnel = (i: number) => polar(180 + ((i - 50) * 360) / 52, RAIO_PERCURSO);
+
+const ANGULO_COR: Record<Color, number> = { verde: 180, vermelho: 270, azul: 0, amarelo: 90 };
+export const casaDoCorredor = (color: Color, n: number) =>
+  polar(ANGULO_COR[color], RAIOS_CORREDOR[n]!);
+
+/** Onde desenhar uma peça em cada formato; `null` se estiver na base. */
+export function posicaoPeca(formato: FormatoTabuleiro, color: Color, progress: number): Cell | null {
+  if (formato !== "circular") return tokenCell(color, progress);
+  if (progress < 0) return null;
+  if (progress >= 56) return polar(ANGULO_COR[color], 0.7);
+  if (progress > 50) return casaDoCorredor(color, progress - 51);
+  return casaDoAnel(trackPosition(color, progress)!);
+}

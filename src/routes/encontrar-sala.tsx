@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
+import { Rede, temRede, type SalaEncontrada } from "@/lib/rede";
+import { entrarSala } from "@/lib/sessao";
+import type { Papel } from "@/lib/sala";
 
 export const Route = createFileRoute("/encontrar-sala")({
   head: () => ({
@@ -17,75 +20,80 @@ export const Route = createFileRoute("/encontrar-sala")({
   component: EncontrarSala,
 });
 
-const salas = [
-  { nome: "Sala do Dário", jogadores: 2 },
-  { nome: "Sala do João", jogadores: 4 },
-  { nome: "Sala do Carlos", jogadores: 1 },
-];
-
 function EncontrarSala() {
-  const [escolhida, setEscolhida] = useState<string | null>(null);
   const navigate = useNavigate();
+  const [salas, setSalas] = useState<SalaEncontrada[]>([]);
+  const [aProcurar, setAProcurar] = useState(false);
+  const [ip, setIp] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+
+  const procurar = useCallback(async () => {
+    if (!temRede()) return setErro("Só funciona na app Android.");
+    setAProcurar(true);
+    setErro(null);
+    try {
+      setSalas((await Rede.procurar()).salas);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha na procura.");
+    }
+    setAProcurar(false);
+  }, []);
+
+  useEffect(() => {
+    void procurar();
+  }, [procurar]);
+
+  const entrar = async (destino: string, papel: Papel) => {
+    setErro(null);
+    try {
+      await entrarSala(destino, papel);
+      await navigate({ to: "/sala-espera" });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível entrar.");
+    }
+  };
+
+  const botoes = (destino: string) => (
+    <div className="mt-2 flex gap-2">
+      <button onClick={() => entrar(destino, "jogador")} className="btn-pop btn-primary flex-1 py-3 font-bold">
+        🎮 Jogar
+      </button>
+      <button onClick={() => entrar(destino, "espectador")} className="btn-pop btn-accent flex-1 py-3 font-bold">
+        👀 Assistir
+      </button>
+    </div>
+  );
 
   return (
-    <Shell title="Encontrar sala" subtitle="Salas por perto (demonstração)" back="/jogar">
+    <Shell title="Encontrar sala" subtitle="Salas na mesma rede" back="/jogar">
       <ul className="flex flex-col gap-3">
-        {salas.map((s) => {
-          const cheia = s.jogadores >= 4;
-          return (
-            <li key={s.nome} className="surface flex items-center gap-3 p-4">
-              <span className="text-2xl">🎮</span>
-              <div className="min-w-0">
-                <p className="truncate font-bold">{s.nome}</p>
-                <p className="text-sm text-muted-foreground">{s.jogadores}/4 jogadores</p>
-              </div>
-              <button
-                onClick={() => setEscolhida(s.nome)}
-                className={`btn-pop ml-auto px-5 py-3 font-bold ${
-                  cheia ? "btn-ghost" : "btn-primary"
-                }`}
-              >
-                {cheia ? "VER" : "ENTRAR"}
-              </button>
-            </li>
-          );
-        })}
+        {salas.map((s) => (
+          <li key={s.ip} className="surface p-4">
+            <p className="font-bold">🎮 Sala de {s.nome}</p>
+            {botoes(s.ip)}
+          </li>
+        ))}
       </ul>
-
-      {escolhida && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-4 pb-6"
-          onClick={() => setEscolhida(null)}
-        >
-          <div
-            className="surface w-full max-w-md p-5 screen-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-lg font-bold">Como desejas entrar?</h2>
-            <p className="mb-4 text-sm text-muted-foreground">{escolhida}</p>
-            <div className="flex flex-col gap-3">
-              <button
-                onClick={() => navigate({ to: "/sala-espera", search: { papel: "jogador" } })}
-                className="btn-pop btn-primary px-5 py-4 text-lg font-bold"
-              >
-                🎮 Entrar como Jogador
-              </button>
-              <button
-                onClick={() => navigate({ to: "/sala-espera", search: { papel: "espectador" } })}
-                className="btn-pop btn-accent px-5 py-4 text-lg font-bold"
-              >
-                👀 Entrar como Espectador
-              </button>
-              <button
-                onClick={() => setEscolhida(null)}
-                className="btn-pop btn-ghost px-5 py-3 font-bold"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
+      {!salas.length && (
+        <p className="surface p-4 text-center text-sm">
+          {aProcurar ? "A procurar…" : "Nenhuma sala encontrada. Confirma que estás no hotspot do anfitrião."}
+        </p>
       )}
+      <button onClick={procurar} disabled={aProcurar} className="btn-pop btn-ghost mt-3 py-3 font-bold">
+        🔄 Procurar de novo
+      </button>
+      <div className="surface mt-4 p-4">
+        <p className="mb-2 text-sm font-bold">Ou escreve o endereço que o anfitrião vê</p>
+        <input
+          value={ip}
+          inputMode="decimal"
+          onChange={(e) => setIp(e.target.value.replace(",", ".").trim())}
+          placeholder="192.168.43.1"
+          className="w-full rounded-2xl border border-input bg-secondary px-4 py-3 outline-none focus:ring-2 focus:ring-ring"
+        />
+        {ip && botoes(ip)}
+      </div>
+      {erro && <p className="surface mt-3 p-3 text-center text-sm">{erro}</p>}
     </Shell>
   );
 }
