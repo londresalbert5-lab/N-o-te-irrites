@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ComoJogarRouteImport } from './routes/como-jogar'
+import { Route as ContaRouteImport } from './routes/conta'
 import { Route as DefinicoesRouteImport } from './routes/definicoes'
 import { Route as EncontrarSalaRouteImport } from './routes/encontrar-sala'
 import { Route as JogarRouteImport } from './routes/jogar'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const ComoJogarRoute = ComoJogarRouteImport.update({
   id: '/como-jogar',
   path: '/como-jogar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContaRoute = ContaRouteImport.update({
+  id: '/conta',
+  path: '/conta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DefinicoesRoute = DefinicoesRouteImport.update({
@@ -56,6 +62,7 @@ const TabuleiroRoute = TabuleiroRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/como-jogar': typeof ComoJogarRoute
+  '/conta': typeof ContaRoute
   '/definicoes': typeof DefinicoesRoute
   '/encontrar-sala': typeof EncontrarSalaRoute
   '/jogar': typeof JogarRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/como-jogar': typeof ComoJogarRoute
+  '/conta': typeof ContaRoute
   '/definicoes': typeof DefinicoesRoute
   '/encontrar-sala': typeof EncontrarSalaRoute
   '/jogar': typeof JogarRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/como-jogar': typeof ComoJogarRoute
+  '/conta': typeof ContaRoute
   '/definicoes': typeof DefinicoesRoute
   '/encontrar-sala': typeof EncontrarSalaRoute
   '/jogar': typeof JogarRoute
@@ -86,6 +95,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/como-jogar'
+    | '/conta'
     | '/definicoes'
     | '/encontrar-sala'
     | '/jogar'
@@ -95,6 +105,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/como-jogar'
+    | '/conta'
     | '/definicoes'
     | '/encontrar-sala'
     | '/jogar'
@@ -104,6 +115,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/como-jogar'
+    | '/conta'
     | '/definicoes'
     | '/encontrar-sala'
     | '/jogar'
@@ -114,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ComoJogarRoute: typeof ComoJogarRoute
+  ContaRoute: typeof ContaRoute
   DefinicoesRoute: typeof DefinicoesRoute
   EncontrarSalaRoute: typeof EncontrarSalaRoute
   JogarRoute: typeof JogarRoute
@@ -135,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/como-jogar'
       fullPath: '/como-jogar'
       preLoaderRoute: typeof ComoJogarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/conta': {
+      id: '/conta'
+      path: '/conta'
+      fullPath: '/conta'
+      preLoaderRoute: typeof ContaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/definicoes': {
@@ -178,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ComoJogarRoute: ComoJogarRoute,
+  ContaRoute: ContaRoute,
   DefinicoesRoute: DefinicoesRoute,
   EncontrarSalaRoute: EncontrarSalaRoute,
   JogarRoute: JogarRoute,

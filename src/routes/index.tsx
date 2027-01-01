@@ -52,6 +52,9 @@ function Index() {
         >
           ❓ COMO JOGAR
         </Link>
+        <Link to="/conta" className="btn-pop btn-ghost px-6 py-4 text-center text-lg font-bold">
+          👤 CONTA
+        </Link>
       </nav>
 
     </main>
