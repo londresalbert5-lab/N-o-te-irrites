@@ -18,7 +18,7 @@ function PaginaConta() {
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
-  useEffect(() => setConta(lerConta()), []);
+  useEffect(() => void lerConta().then(setConta), []);
 
   const enviar = async (novo: boolean) => {
     if (!email.trim() || password.length < 6) {
@@ -47,7 +47,7 @@ function PaginaConta() {
           <p className="break-all font-bold">✅ {conta.email}</p>
           <button
             onClick={() => {
-              sairDaConta();
+              void sairDaConta();
               setConta(null);
             }}
             className="btn-pop btn-ghost px-4 py-3 font-bold"

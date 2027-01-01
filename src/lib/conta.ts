@@ -1,18 +1,13 @@
-/** Conta opcional (Supabase Auth). O jogo continua a funcionar sem internet. */
-const URL_BASE = "https://evtkigxfvugjfadctuon.supabase.co";
+/** Conta opcional (Supabase). Só é precisa para as salas online. */
+import { createClient } from "@supabase/supabase-js";
+
 // Chave pública: pode estar na app. Nunca colocar aqui a chave secreta.
-const CHAVE_PUBLICA = "sb_publishable_Dt6TJ03bRnNf9o41V85KIA_QzPlyFNg";
-const GUARDADA = "nti:conta";
+export const supabase = createClient(
+  "https://evtkigxfvugjfadctuon.supabase.co",
+  "sb_publishable_Dt6TJ03bRnNf9o41V85KIA_QzPlyFNg",
+);
 
-export type Conta = { email: string; access_token: string; refresh_token: string };
-
-type Resposta = {
-  access_token?: string;
-  refresh_token?: string;
-  user?: { email?: string };
-  error_code?: string;
-  msg?: string;
-};
+export type Conta = { email: string };
 
 const erros: Record<string, string> = {
   invalid_credentials: "Email ou palavra-passe errados.",
@@ -22,52 +17,28 @@ const erros: Record<string, string> = {
   over_email_send_rate_limit: "Demasiados pedidos. Tenta mais tarde.",
 };
 
-async function pedir(caminho: string, corpo: object): Promise<Resposta> {
-  let r: Response;
-  try {
-    r = await fetch(`${URL_BASE}/auth/v1/${caminho}`, {
-      method: "POST",
-      headers: { apikey: CHAVE_PUBLICA, "Content-Type": "application/json" },
-      body: JSON.stringify(corpo),
-    });
-  } catch {
-    throw new Error("Sem ligação à internet.");
-  }
-  const dados = (await r.json().catch(() => ({}))) as Resposta;
-  if (!r.ok) {
-    throw new Error(erros[dados.error_code ?? ""] ?? dados.msg ?? "Não foi possível concluir.");
-  }
-  return dados;
-}
+const falha = (e: { code?: string | undefined; message: string }) =>
+  new Error(erros[e.code ?? ""] ?? e.message);
 
-function guardar(d: Resposta, email: string): Conta {
-  const conta = {
-    email: d.user?.email ?? email,
-    access_token: d.access_token!,
-    refresh_token: d.refresh_token!,
-  };
-  window.localStorage.setItem(GUARDADA, JSON.stringify(conta));
-  return conta;
-}
-
-export function lerConta(): Conta | null {
-  try {
-    return JSON.parse(window.localStorage.getItem(GUARDADA) ?? "null");
-  } catch {
-    return null;
-  }
+export async function lerConta(): Promise<Conta | null> {
+  const { data } = await supabase.auth.getSession();
+  const email = data.session?.user.email;
+  return email ? { email } : null;
 }
 
 export async function entrar(email: string, password: string): Promise<Conta> {
-  return guardar(await pedir("token?grant_type=password", { email, password }), email);
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw falha(error);
+  return { email };
 }
 
 /** Devolve null se o Supabase pedir confirmação do email. */
 export async function registar(email: string, password: string): Promise<Conta | null> {
-  const d = await pedir("signup", { email, password });
-  return d.access_token ? guardar(d, email) : null;
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) throw falha(error);
+  return data.session ? { email } : null;
 }
 
-export function sairDaConta() {
-  window.localStorage.removeItem(GUARDADA);
+export async function sairDaConta() {
+  await supabase.auth.signOut({ scope: "local" });
 }

@@ -1,7 +1,8 @@
 /** Estado da sessão neste telemóvel. O anfitrião manda; os convidados só pedem. */
 import { useSyncExternalStore } from "react";
 import { COLORS, createGame } from "@/game/engine";
-import { Rede } from "./rede";
+import { Rede, type RedePlugin } from "./rede";
+import { RedeOnline } from "./rede-online";
 import { lerFotoPerfil, lerPreferencias, miniatura } from "./perfil";
 import {
   ANFITRIAO,
@@ -21,6 +22,8 @@ export type Sessao = {
   meuId: string;
   sala: Sala;
   ips: string[];
+  /** Sala pela internet: `ips` guarda o código. */
+  online: boolean;
   aviso: string | null;
   microfone: boolean;
   silenciados: Record<string, boolean>;
@@ -31,6 +34,7 @@ const inicial: Sessao = {
   meuId: "",
   sala: salaVazia(),
   ips: [],
+  online: false,
   aviso: null,
   microfone: true,
   silenciados: {},
@@ -46,7 +50,8 @@ type Pacote =
 
 let sessao = inicial;
 let voz: ReturnType<typeof criarVoz> | null = null;
-let aOuvir = false;
+const aOuvir = new Set<RedePlugin>();
+let rede: RedePlugin = Rede;
 let meuPerfil: Perfil | null = null;
 let meuPapel: Papel = "jogador";
 const ouvintes = new Set<() => void>();
@@ -75,11 +80,12 @@ export function avisar(aviso: string) {
 }
 
 const enviar = (p: Pacote, para?: string) =>
-  void Rede.enviar({ dados: JSON.stringify(p), ...(para ? { para } : {}) });
+  void rede.enviar({ dados: JSON.stringify(p), ...(para ? { para } : {}) });
 
 function ligarVoz() {
   voz = criarVoz(
     sessao.meuId,
+    sessao.online,
     (para, sinal) => {
       if (sessao.modo === "anfitriao") enviar({ t: "voz", para, de: ANFITRIAO, sinal }, para);
       else enviar({ t: "voz", para, sinal });
@@ -124,17 +130,18 @@ function receber(de: string, p: Pacote) {
   }
 }
 
-async function ouvir() {
-  if (aOuvir) return;
-  aOuvir = true;
-  await Rede.addListener("mensagem", ({ de, dados }) => {
+async function ouvir(online: boolean) {
+  rede = online ? RedeOnline : Rede;
+  if (aOuvir.has(rede)) return;
+  aOuvir.add(rede);
+  await rede.addListener("mensagem", ({ de, dados }) => {
     try {
       receber(de, JSON.parse(dados) as Pacote);
     } catch (e) {
       console.error(e);
     }
   });
-  await Rede.addListener("saiu", ({ de }) => {
+  await rede.addListener("saiu", ({ de }) => {
     if (sessao.modo === "anfitriao") publicar(aplicar(sessao.sala, de, { tipo: "sair" }));
     else if (sessao.modo === "convidado") terminar("A ligação ao anfitrião caiu.");
   });
@@ -143,7 +150,7 @@ async function ouvir() {
 function terminar(motivo?: string) {
   voz?.fechar();
   voz = null;
-  if (sessao.modo === "anfitriao" || sessao.modo === "convidado") void Rede.desligar({});
+  if (sessao.modo === "anfitriao" || sessao.modo === "convidado") void rede.desligar({});
   mudar({ ...inicial, aviso: null });
   if (motivo) avisar(motivo);
 }
@@ -157,27 +164,27 @@ async function lerPerfil(): Promise<Perfil> {
   return { nome: p.nome.trim() || "Jogador", pecas: p.pecas, foto: await miniatura(lerFotoPerfil()) };
 }
 
-export async function criarSala() {
+export async function criarSala(online = false) {
   terminar();
-  await ouvir();
+  await ouvir(online);
   meuPerfil = await lerPerfil();
-  const { ips } = await Rede.hospedar({ nome: meuPerfil.nome });
+  const { ips } = await rede.hospedar({ nome: meuPerfil.nome });
   const sala = aplicar(salaVazia(), ANFITRIAO, {
     tipo: "entrar",
     perfil: meuPerfil,
     papel: "jogador",
   });
-  mudar({ modo: "anfitriao", meuId: ANFITRIAO, sala, ips });
+  mudar({ modo: "anfitriao", meuId: ANFITRIAO, sala, ips, online });
   ligarVoz();
 }
 
-export async function entrarSala(ip: string, papel: Papel) {
+export async function entrarSala(ip: string, papel: Papel, online = false) {
   terminar();
-  await ouvir();
+  await ouvir(online);
   meuPerfil = await lerPerfil();
   meuPapel = papel;
-  await Rede.ligar({ ip });
-  mudar({ modo: "convidado", sala: salaVazia() });
+  await rede.ligar({ ip });
+  mudar({ modo: "convidado", sala: salaVazia(), online });
   enviar({ t: "acao", acao: { tipo: "entrar", perfil: meuPerfil, papel: meuPapel } });
 }
 
@@ -207,7 +214,7 @@ export function remover(id: string) {
   if (sessao.modo !== "anfitriao" || id === ANFITRIAO) return;
   enviar({ t: "fim", motivo: "O anfitrião removeu-te da sala." }, id);
   publicar(aplicar(sessao.sala, id, { tipo: "sair" }));
-  setTimeout(() => void Rede.desligar({ id }), 500);
+  setTimeout(() => void rede.desligar({ id }), 500);
 }
 
 export function vibrar(id: string) {

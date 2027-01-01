@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 
 export type SalaEncontrada = { ip: string; nome: string };
 
-type RedePlugin = {
+export type RedePlugin = {
   hospedar(o: { nome: string }): Promise<{ ips: string[] }>;
   procurar(): Promise<{ salas: SalaEncontrada[] }>;
   ligar(o: { ip: string }): Promise<void>;

@@ -111,7 +111,10 @@ function SalaEspera() {
     <Shell title="Sala de espera" subtitle={anfitriao ? `Sala de ${anfitriao.nome} 👑` : "A entrar…"} back="/jogar">
       {souAnfitriao && (
         <p className="surface mb-4 p-3 text-center text-sm">
-          Endereço da sala: <b>{sessao.ips.join(" ou ") || "liga o hotspot e cria a sala de novo"}</b>
+          {sessao.online ? "Código da sala: " : "Endereço da sala: "}
+          <b className={sessao.online ? "select-all text-2xl tracking-widest" : ""}>
+            {sessao.ips.join(" ou ") || "liga o hotspot e cria a sala de novo"}
+          </b>
         </p>
       )}
       <section className="surface mb-4 p-4">

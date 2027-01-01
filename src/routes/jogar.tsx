@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { temRede } from "@/lib/rede";
-import { criarSala, jogarLocal, sair } from "@/lib/sessao";
+import { criarSala, entrarSala, jogarLocal, sair } from "@/lib/sessao";
+import type { Papel } from "@/lib/sala";
 import { guardarPreferencias, lerPreferencias } from "@/lib/perfil";
 
 export const Route = createFileRoute("/jogar")({
@@ -21,6 +22,8 @@ function Jogar() {
   const navigate = useNavigate();
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [codigo, setCodigo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
   // Voltar a este ecrã termina a sala ou partida anterior.
   useEffect(() => {
     sair();
@@ -41,6 +44,20 @@ function Jogar() {
       setErro(e instanceof Error ? e.message : "Não foi possível criar a sala.");
     }
   };
+
+  const online = async (ligar: () => Promise<void>) => {
+    setErro(null);
+    setOcupado(true);
+    try {
+      await ligar();
+      await navigate({ to: "/sala-espera" });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível ligar.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+  const entrarComCodigo = (papel: Papel) => online(() => entrarSala(codigo, papel, true));
 
   return (
     <Shell title="Jogar" subtitle="Como queres começar?" back="/">
@@ -69,6 +86,43 @@ function Jogar() {
             <span className="block text-sm opacity-80">Liga-te primeiro ao hotspot do anfitrião</span>
           </span>
         </Link>
+        <section className="surface flex flex-col gap-3 p-4">
+          <h2 className="text-lg font-bold">🌍 Jogar online</h2>
+          <button
+            disabled={ocupado}
+            onClick={() => online(() => criarSala(true))}
+            className="btn-pop btn-primary py-4 font-bold"
+          >
+            Criar sala online
+          </button>
+          <input
+            value={codigo}
+            maxLength={6}
+            autoCapitalize="characters"
+            aria-label="Código da sala"
+            placeholder="Código da sala"
+            onChange={(e) => setCodigo(e.target.value.toUpperCase().trim())}
+            className="w-full rounded-2xl border border-input bg-secondary px-4 py-3 text-center text-xl font-bold tracking-widest outline-none focus:ring-2 focus:ring-ring"
+          />
+          {codigo.length === 6 && (
+            <div className="flex gap-2">
+              <button
+                disabled={ocupado}
+                onClick={() => entrarComCodigo("jogador")}
+                className="btn-pop btn-primary flex-1 py-3 font-bold"
+              >
+                🎮 Jogar
+              </button>
+              <button
+                disabled={ocupado}
+                onClick={() => entrarComCodigo("espectador")}
+                className="btn-pop btn-accent flex-1 py-3 font-bold"
+              >
+                👀 Assistir
+              </button>
+            </div>
+          )}
+        </section>
         <button
           onClick={async () => {
             await jogarLocal();

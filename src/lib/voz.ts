@@ -1,10 +1,11 @@
-/** Voz entre telemóveis na mesma rede (WebRTC, sem servidores externos). */
+/** Voz por WebRTC. Na rede local não usa servidores; online usa um STUN público. */
 export type Sinal = { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit };
 
 type Par = { pc: RTCPeerConnection; audio: HTMLAudioElement; espera: RTCIceCandidateInit[] };
 
 export function criarVoz(
   meuId: string,
+  online: boolean,
   enviar: (para: string, sinal: Sinal) => void,
   aoFalhar: (erro: string) => void,
 ) {
@@ -32,7 +33,9 @@ export function criarVoz(
   function par(id: string): Par {
     let p = pares.get(id);
     if (p) return p;
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const pc = new RTCPeerConnection({
+      iceServers: online ? [{ urls: "stun:stun.l.google.com:19302" }] : [],
+    });
     const audio = new Audio();
     audio.autoplay = true;
     audio.muted = silenciados.has(id);
